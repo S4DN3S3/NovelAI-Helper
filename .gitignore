@@ -1,0 +1,12 @@
+tmp-*
+*.pem
+*.crx
+node_modules/
+.DS_Store
+Thumbs.db
+
+# 旧版本发布产物不入库，仅保留当前版本
+release/NovelAI_Helper_v1.3/
+release/NovelAI_Helper_v1.3.zip
+release/archive/
+userscript/archive/
