@@ -1,22 +1,53 @@
 (() => {
   'use strict';
+  if (globalThis.__NAI_HELPER_BOOTED__) return;
+  globalThis.__NAI_HELPER_BOOTED__ = true;
 
   const NAI_ZH_CSS = "html[data-nai-zh] button,\nhtml[data-nai-zh] [role='button'],\nhtml[data-nai-zh] [role='menuitem'],\nhtml[data-nai-zh] a {\n  line-height: 1.5;\n  overflow: visible;\n}\n\nhtml[data-nai-zh] .ProseMirror,\nhtml[data-nai-zh] [contenteditable='true'] {\n  font-family: inherit;\n}\n";
-const NAI_ZH_STORAGE_KEY = 'novelai-zh-enabled';
+const NAI_ZH_STORAGE_KEY = 'novelai-zh-enabled-v2';
+const NAI_ZH_CHROME_KEY = 'enabledV2';
+try {
+  localStorage.removeItem('novelai-zh-enabled');
+  localStorage.removeItem('nai_prompt_helper_locale_v1');
+  localStorage.removeItem('nai_prompt_helper_locale_time_v1');
+} catch (_) { }
+
+function naiBrowserLocale() {
+  const candidates = [];
+  try {
+    if (typeof chrome !== 'undefined' && chrome.i18n && typeof chrome.i18n.getUILanguage === 'function') {
+      candidates.push(chrome.i18n.getUILanguage());
+    }
+  } catch (_) { }
+  try { if (navigator.language) candidates.push(navigator.language); } catch (_) { }
+  try {
+    if (Array.isArray(navigator.languages)) {
+      for (const lang of navigator.languages) candidates.push(lang);
+    }
+  } catch (_) { }
+  try { if (navigator.userLanguage) candidates.push(navigator.userLanguage); } catch (_) { }
+  try { if (navigator.browserLanguage) candidates.push(navigator.browserLanguage); } catch (_) { }
+  for (const raw of candidates) {
+    const lang = String(raw || '').toLowerCase().replace(/_/g, '-');
+    if (!lang) continue;
+    if (lang.startsWith('zh')) return 'zh';
+    if (lang.startsWith('en')) return 'en';
+  }
+  return 'en';
+}
 
 function naiZhReadEnabled() {
   try {
     const value = localStorage.getItem(NAI_ZH_STORAGE_KEY);
-    return value === null ? true : value !== '0' && value !== 'false';
-  } catch {
-    return true;
-  }
+    if (value !== null) return value !== '0' && value !== 'false';
+  } catch (_) { }
+  return naiBrowserLocale() === 'zh';
 }
 
 function naiZhWriteEnabled(enabled) {
   const value = enabled !== false;
   try { localStorage.setItem(NAI_ZH_STORAGE_KEY, value ? '1' : '0'); } catch (_) { }
-  try { chrome.storage.local.set({ enabled: value }); } catch (_) { }
+  try { chrome.storage.local.set({ [NAI_ZH_CHROME_KEY]: value }); } catch (_) { }
 }
 
 function naiZhInjectStyle(css) {
@@ -2674,6 +2705,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
   }
 
   function setEnabled(value) {
+    if (!state.started) start();
     if (value) enable();
     else disable();
   }
@@ -2699,8 +2731,8 @@ globalThis.NAI_ZH_DICT = Object.freeze({
     try {
       if (!chrome.storage || !chrome.storage.onChanged) return;
       chrome.storage.onChanged.addListener((changes, area) => {
-        if (area !== 'local' || !changes.enabled) return;
-        setEnabled(changes.enabled.newValue !== false);
+        if (area !== 'local' || !changes[NAI_ZH_CHROME_KEY]) return;
+        setEnabled(changes[NAI_ZH_CHROME_KEY].newValue !== false);
       });
     } catch {
     }
@@ -2731,15 +2763,23 @@ globalThis.NAI_ZH_DICT = Object.freeze({
   function readEnabled() {
     return new Promise((resolve) => {
       try {
-        if (!chrome.storage || !chrome.storage.local) {
-          resolve(true);
+        if (localStorage.getItem(NAI_ZH_STORAGE_KEY) !== null) {
+          resolve(naiZhReadEnabled());
           return;
         }
-        chrome.storage.local.get({ enabled: true }, (value) => {
-          resolve(value && value.enabled !== false);
+      } catch (_) { }
+      try {
+        if (!chrome.storage || !chrome.storage.local) {
+          resolve(naiBrowserLocale() === 'zh');
+          return;
+        }
+        chrome.storage.local.get({ [NAI_ZH_CHROME_KEY]: null }, (value) => {
+          const stored = value && value[NAI_ZH_CHROME_KEY];
+          if (stored === true || stored === false) resolve(stored);
+          else resolve(naiBrowserLocale() === 'zh');
         });
       } catch {
-        resolve(true);
+        resolve(naiBrowserLocale() === 'zh');
       }
     });
   }
@@ -2826,13 +2866,46 @@ globalThis.NAI_ZH_DICT = Object.freeze({
     if (typeof window.__NAIWeightAdjustingUntil !== 'number') {
         window.__NAIWeightAdjustingUntil = 0;
     }
-    const LOCALE_KEY = 'nai_prompt_helper_locale_v1';
+    const LOCALE_KEY = 'nai_prompt_helper_locale_v2';
     const ZH_SUGGEST_KEY = 'nai_prompt_helper_zh_suggest_v1';
     const AUTOFORMAT_KEY = 'nai_prompt_helper_autoformat_enabled_v1';
+    const PROMPT_COLOR_KEY = 'nai_prompt_helper_prompt_color_enabled_v2';
+    const FLOAT_ANIM_KEY = 'nai_prompt_helper_float_anim_v1';
+    const FLOAT_ANIM_IN_MS = 200;
+    const FLOAT_ANIM_OUT_MS = 150;
+    const FLOAT_ANIM_TRAVEL = 32;
+    const FIRST_RUN_TIP_KEY = 'nai_prompt_helper_first_run_tip_v1';
     const UI_SCALE_KEY = 'nai_prompt_helper_ui_scale_v1';
     const UI_SCALE_MIN = 50;
     const UI_SCALE_MAX = 200;
     const UI_SCALE_DEFAULT = 100;
+    const FONT_SCALE_KEY = 'nai_prompt_helper_font_scale_v1';
+    const FONT_SCALE_MIN = 75;
+    const FONT_SCALE_MAX = 150;
+    const FONT_SCALE_DEFAULT = 100;
+    const UI_OPACITY_KEY = 'nai_prompt_helper_ui_opacity_v1';
+    const UI_OPACITY_MIN = 20;
+    const UI_OPACITY_MAX = 100;
+    const UI_OPACITY_DEFAULT = 100;
+    GM_addStyle(`
+      :root { --nai-plugin-opacity: 1; }
+      .nai-settings-panel,
+      .nai-feature-fab,
+      #nai-header-menu-button,
+      #nai-first-run-tip,
+      #nsm-host,
+      #nsm-viewer-host,
+      .autocomplete-container,
+      .tag-detail-card,
+      .tag-context-menu,
+      .nai-context-menu,
+      #nai-zh-toast,
+      .nai-zh-toast { filter: opacity(var(--nai-plugin-opacity, 1)); }
+    `);
+    const NAI_NATIVE_FONT_CANDIDATES = [
+        '.image-gen-panel', '.image-gen-main', '.image-gen-navbar',
+        '.image-gen-page', '[data-layout-panel="true"]', '[role="dialog"]', 'body',
+    ];
     const FAVORITES_KEY = 'nai_prompt_helper_favorites_v1';
     const EXCLUDED_KEY = 'nai_prompt_helper_excluded_v1';
     const LOCALE_MESSAGES = {
@@ -2868,26 +2941,26 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         en: {
             infoTitle: 'Tag suggestions',
             searchPlaceholder: 'Search tags',
-            contextMenuFavorite: 'Favorite',
-            contextMenuExclude: 'Exclude',
-            contextMenuRemoveFavorite: 'Remove Favorite',
-            contextMenuRemoveExclude: 'Remove Exclude',
+            contextMenuFavorite: 'Add to favorites',
+            contextMenuExclude: 'Exclude tag',
+            contextMenuRemoveFavorite: 'Remove from favorites',
+            contextMenuRemoveExclude: 'Stop excluding',
             reverseTitle: 'Reverse image tags',
             reverseDesc: 'Upload an image to detect tags and ratings with WD14',
             reverseDrop: 'Drop an image or click to browse',
             reverseStart: 'Detect tags',
             reverseIdle: 'No image selected',
-            reverseSelect: 'Choose image',
-            reverseReplace: 'Change',
+            reverseSelect: 'Choose an image',
+            reverseReplace: 'Replace image',
             reverseEmpty: 'No tags found. Try another image.',
             reverseCopy: 'Copy',
-            reverseWake: 'Service is waking up; this may take a while',
+            reverseWake: 'The service is starting up; this may take a while',
             reverseFail: 'Detection failed. Please try again.',
             reverseRate: 'Too many requests. Try again later.',
             reverseNetwork: 'Network connection failed',
             tabReverse: 'Reverse',
             tabHistory: 'History',
-            historySearch: 'Search tags or rating',
+            historySearch: 'Search tags or ratings',
             historyEmpty: 'No history yet. Detect an image first.',
             historyFav: 'Favorites only',
             historyFavOn: 'Favorited',
@@ -2896,24 +2969,66 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         }
     };
     const SUPPORTED_LOCALES = Object.keys(LOCALE_MESSAGES);
-    function detectInitialLocale() {
+    const LOCALE_TIME_KEY = 'nai_prompt_helper_locale_time_v2';
+    function readStoredLocale() {
+        const candidates = [];
         try {
             if (typeof GM_getValue === 'function') {
                 const stored = GM_getValue(LOCALE_KEY);
                 if (stored && SUPPORTED_LOCALES.includes(stored)) {
-                    return stored;
+                    const at = Number(GM_getValue(LOCALE_TIME_KEY));
+                    candidates.push({ locale: stored, at: Number.isFinite(at) ? at : 0 });
                 }
             }
         } catch (error) { }
-        const nav = (navigator.language || navigator.userLanguage || '').toLowerCase();
-        if (nav.startsWith('zh')) { return 'zh'; }
-        return 'en';
+        try {
+            const stored = localStorage.getItem(LOCALE_KEY);
+            if (stored && SUPPORTED_LOCALES.includes(stored)) {
+                const at = Number(localStorage.getItem(LOCALE_TIME_KEY));
+                candidates.push({ locale: stored, at: Number.isFinite(at) ? at : 1 });
+            }
+        } catch (error) { }
+        if (!candidates.length) return null;
+        candidates.sort((a, b) => b.at - a.at);
+        return candidates[0].locale;
+    }
+    function writeStoredLocale(locale) {
+        const at = Date.now();
+        try {
+            if (typeof GM_setValue === 'function') {
+                GM_setValue(LOCALE_KEY, locale);
+                GM_setValue(LOCALE_TIME_KEY, at);
+            }
+        } catch (error) { }
+        try {
+            localStorage.setItem(LOCALE_KEY, locale);
+            localStorage.setItem(LOCALE_TIME_KEY, String(at));
+        } catch (error) { }
+    }
+    function detectInitialLocale() {
+        const stored = readStoredLocale();
+        if (stored) return stored;
+        return naiBrowserLocale();
     }
     let currentLocale = detectInitialLocale();
+    try {
+        document.documentElement.dataset.naiLocale = currentLocale;
+        globalThis.__NAI_UI_LOCALE__ = () => currentLocale;
+    } catch (_) { }
     let autoFormatEnabled = true;
+    let promptColorEnabled = false;
+    let floatAnimEnabled = false;
     let zhSuggestEnabled = currentLocale === 'zh';
     let zhSuggestUserPref = null;
     let uiScale = 1;
+    let fontScale = 1;
+    let pluginOpacity = 1;
+    let nativeFontPx = 14;
+    let pageFontStyleEl = null;
+    let pageFontObserver = null;
+    let pageFontPending = [];
+    let pageFontFrame = 0;
+    let pageFontScanWalker = null;
     let favoriteTags = new Set();
     let excludedTags = new Set();
     try {
@@ -2924,6 +3039,18 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             } else {
                 GM_setValue(AUTOFORMAT_KEY, true);
             }
+            const storedPromptColor = GM_getValue(PROMPT_COLOR_KEY);
+            if (typeof storedPromptColor === 'boolean') {
+                promptColorEnabled = storedPromptColor;
+            } else {
+                GM_setValue(PROMPT_COLOR_KEY, false);
+            }
+            const storedFloatAnim = GM_getValue(FLOAT_ANIM_KEY);
+            if (typeof storedFloatAnim === 'boolean') {
+                floatAnimEnabled = storedFloatAnim;
+            } else {
+                GM_setValue(FLOAT_ANIM_KEY, false);
+            }
             const storedZhSuggest = GM_getValue(ZH_SUGGEST_KEY);
             if (typeof storedZhSuggest === 'boolean') {
                 zhSuggestUserPref = storedZhSuggest;
@@ -2932,6 +3059,14 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             const storedUiScale = Number(GM_getValue(UI_SCALE_KEY, 1));
             if (Number.isFinite(storedUiScale) && storedUiScale >= UI_SCALE_MIN / 100 && storedUiScale <= UI_SCALE_MAX / 100) {
                 uiScale = storedUiScale;
+            }
+            const storedFontScale = Number(GM_getValue(FONT_SCALE_KEY, 1));
+            if (Number.isFinite(storedFontScale) && storedFontScale >= FONT_SCALE_MIN / 100 && storedFontScale <= FONT_SCALE_MAX / 100) {
+                fontScale = storedFontScale;
+            }
+            const storedUiOpacity = Number(GM_getValue(UI_OPACITY_KEY, 1));
+            if (Number.isFinite(storedUiOpacity) && storedUiOpacity >= UI_OPACITY_MIN / 100 && storedUiOpacity <= UI_OPACITY_MAX / 100) {
+                pluginOpacity = Math.round(storedUiOpacity * 100) / 100;
             }
             const storedFavorites = GM_getValue(FAVORITES_KEY);
             if (Array.isArray(storedFavorites)) {
@@ -2948,6 +3083,93 @@ globalThis.NAI_ZH_DICT = Object.freeze({
     }
     function saveExcluded() {
         try { if (typeof GM_setValue === 'function') GM_setValue(EXCLUDED_KEY, Array.from(excludedTags)); } catch (e) { }
+    }
+    function applyFloatAnimRoot() {
+        try { document.documentElement.classList.toggle('nai-float-anim', floatAnimEnabled); } catch (_) { }
+    }
+    applyFloatAnimRoot();
+    function applyPluginOpacity() {
+        try { document.documentElement.style.setProperty('--nai-plugin-opacity', String(pluginOpacity)); } catch (_) { }
+    }
+    applyPluginOpacity();
+    function setPluginOpacity(raw) {
+        const percent = Math.max(UI_OPACITY_MIN, Math.min(UI_OPACITY_MAX, Math.round(Number(raw) || UI_OPACITY_DEFAULT)));
+        pluginOpacity = percent / 100;
+        try { GM_setValue(UI_OPACITY_KEY, pluginOpacity); } catch (_) { }
+        applyPluginOpacity();
+        return percent;
+    }
+    function setFloatAnimEnabled(enabled) {
+        floatAnimEnabled = Boolean(enabled);
+        try { GM_setValue(FLOAT_ANIM_KEY, floatAnimEnabled); } catch (_) { }
+        applyFloatAnimRoot();
+    }
+    const floatAnimTimers = new WeakMap();
+    function cancelFloatAnim(el) {
+        if (!el) return;
+        const timer = floatAnimTimers.get(el);
+        if (timer) { clearTimeout(timer); floatAnimTimers.delete(el); }
+        el.classList.remove('is-anim-in', 'is-closing');
+    }
+    function floatAnimActive() {
+        if (!floatAnimEnabled) return false;
+        try {
+            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+        } catch (_) { }
+        return true;
+    }
+    function setFloatAnimVector(el, origin) {
+        if (!el) return;
+        let cx = parseFloat(el.style.left);
+        let cy = parseFloat(el.style.top);
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
+            const rect = el.getBoundingClientRect();
+            cx = rect.left;
+            cy = rect.top;
+        }
+        cx += el.offsetWidth / 2;
+        cy += el.offsetHeight / 2;
+        let dx = origin ? origin.x - cx : 0;
+        let dy = origin ? origin.y - cy : 0;
+        const distance = Math.hypot(dx, dy);
+        if (distance > 1) {
+            const factor = Math.min(distance, FLOAT_ANIM_TRAVEL) / distance;
+            dx *= factor;
+            dy *= factor;
+        } else {
+            dx = 0;
+            dy = 8;
+        }
+        el.style.setProperty('--nai-float-x', `${Math.round(dx)}px`);
+        el.style.setProperty('--nai-float-y', `${Math.round(dy)}px`);
+    }
+    function beginFloatOpen(el, origin) {
+        if (!el || !floatAnimActive()) return;
+        const timer = floatAnimTimers.get(el);
+        if (timer) { clearTimeout(timer); floatAnimTimers.delete(el); }
+        setFloatAnimVector(el, origin);
+        el.classList.remove('is-closing');
+        el.classList.add('is-anim-in');
+        floatAnimTimers.set(el, setTimeout(() => {
+            el.classList.remove('is-anim-in');
+            floatAnimTimers.delete(el);
+        }, FLOAT_ANIM_IN_MS + 30));
+    }
+    function beginFloatClose(el, finalize, origin) {
+        if (!el || !floatAnimActive() || !el.isConnected || el.style.display === 'none') {
+            finalize();
+            return;
+        }
+        const timer = floatAnimTimers.get(el);
+        if (timer) { clearTimeout(timer); floatAnimTimers.delete(el); }
+        setFloatAnimVector(el, origin);
+        el.classList.remove('is-anim-in');
+        el.classList.add('is-closing');
+        floatAnimTimers.set(el, setTimeout(() => {
+            el.classList.remove('is-closing');
+            floatAnimTimers.delete(el);
+            finalize();
+        }, FLOAT_ANIM_OUT_MS + 30));
     }
     function toggleFavorite(tagName) {
         if (favoriteTags.has(tagName)) {
@@ -2987,12 +3209,36 @@ globalThis.NAI_ZH_DICT = Object.freeze({
     const TagAssist = (() => {
         const SCALE_MIN = 0.7;
         const SCALE_MAX = 1.35;
+        const POPUP_BASE_W = 880;
+        const POPUP_BASE_H = 450;
+        const POPUP_MAX_W = POPUP_BASE_W;
+        const POPUP_MAX_H = POPUP_BASE_H;
+        const POPUP_MIN_W = 620;
+        const POPUP_MIN_H = 315;
+        function defaultPopupSize() {
+            const viewW = Math.max(320, innerWidth - 16);
+            const viewH = Math.max(240, innerHeight - 16);
+            const availW = Math.max(Math.min(POPUP_MIN_W, viewW), viewW - 32);
+            const availH = Math.max(Math.min(POPUP_MIN_H, viewH), viewH - 32);
+            const scale = Math.min(1, availW / POPUP_BASE_W, availH / POPUP_BASE_H);
+            return {
+                width: Math.round(Math.min(viewW, Math.max(Math.min(POPUP_MIN_W, viewW), Math.min(POPUP_MAX_W, POPUP_BASE_W * scale)))),
+                height: Math.round(Math.min(viewH, Math.max(Math.min(POPUP_MIN_H, viewH), Math.min(POPUP_MAX_H, POPUP_BASE_H * scale)))),
+            };
+        }
+        function applyDefaultPopupSize() {
+            if (!popup) return;
+            const size = defaultPopupSize();
+            popup.style.width = `${size.width}px`;
+            popup.style.height = `${size.height}px`;
+            popup.dataset.autoSized = '1';
+        }
         function computeScaleFromPopup() {
             if (!popup) return 1;
             const rect = popup.getBoundingClientRect();
-            const width = rect.width || 760;
-            const height = rect.height || 420;
-            const raw = Math.min(width / 760, height / 420);
+            const width = rect.width || POPUP_BASE_W;
+            const height = rect.height || POPUP_BASE_H;
+            const raw = Math.min(width / POPUP_BASE_W, height / POPUP_BASE_H);
             return Math.max(SCALE_MIN, Math.min(SCALE_MAX, Math.round(raw * 100) / 100));
         }
         function applyScale() {
@@ -3003,6 +3249,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             if (tagDetailCard) tagDetailCard.style.setProperty('--nai-scale', value);
             if (contextMenu) contextMenu.style.setProperty('--nai-scale', value);
             if (settingsPanel) settingsPanel.style.setProperty('--nai-pn', String(settingsPanelScale()));
+            if (reversePanel) reversePanel.style.setProperty('--nai-pn', String(settingsPanelScale()));
             syncDockedDetailPanel();
         }
         function getMaxSuggestions() {
@@ -3072,6 +3319,31 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         const ALLOWED_CHARS_REGEX = /^[a-zA-Z\d_\-\s'\^=@()\u4e00-\u9fa5\u3040-\u309F\u30A0-\u30FF]+$/;
         const BREAK_CHARS = ',{}[]:.';
         let popup = null;
+        function headerMenuOrigin() {
+            const button = headerMenuButton;
+            if (!button || !button.isConnected) return null;
+            try {
+                const rect = button.getBoundingClientRect();
+                if (rect && (rect.width || rect.height)) {
+                    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+                }
+            } catch (_) { }
+            return null;
+        }
+        function promptCaretOrigin() {
+            try {
+                const rect = popup && popup.__naiCaretRect;
+                if (rect && (rect.width || rect.height)) {
+                    return { x: rect.left, y: rect.top + rect.height / 2 };
+                }
+                const input = lastInput || getActiveInputElement();
+                if (input) {
+                    const caret = getCaretAnchorRect(input);
+                    if (caret) return { x: caret.left, y: caret.top + caret.height / 2 };
+                }
+            } catch (_) { }
+            return null;
+        }
         let popupPinned = false;
         let selectedIndex = -1;
         let currentMatches = [];
@@ -3089,6 +3361,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         let tagCatalog = new Map();
         let aliasEntries = [];
         let cjkAliasEntries = [];
+        let aliasCategoryIndex = new Map();
         let translationsLoading = false;
         let translationsError = null;
         let remoteTranslationsAt = 0;
@@ -3103,6 +3376,10 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         let tagDetailDocked = false;
         let tagDetailLocked = false;
         let itemHoverTimer = null;
+        let hoveredItem = null;
+        let lastSelectedItem = null;
+        let suggestionRowsCache = null;
+        const suggestionNodeCache = new Map();
         const tagWikiCache = new Map();
         const relatedTagCache = new Map();
         const relatedPending = new Map();
@@ -3127,11 +3404,13 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         const EXTERNAL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7h-2V6.41l-8.29 8.3-1.42-1.41 8.3-8.29H14zM5 5h6v2H7v10h10v-4h2v6H5z"/></svg>';
         const LIST_VIEW_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>';
         const PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
+        const PIN_TILTED_SVG = '<svg viewBox="-3 -3 30 30" aria-hidden="true"><g transform="rotate(45 12 12)"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></g></svg>';
         const CARD_VIEW_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg>';
         const DETAIL_DOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3V5zm2 2v10h9V7H5zm11 0v10h3V7h-3z"/></svg>';
         const SEARCH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>';
         const SETTINGS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94a7.5 7.5 0 0 0 .06-.94 7.5 7.5 0 0 0-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7 7 0 0 0-1.62-.94L14.4 3.81a.5.5 0 0 0-.5-.41h-3.8a.5.5 0 0 0-.5.41l-.36 2.5a7 7 0 0 0-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 9.84a.5.5 0 0 0 .12.64l2.03 1.58a7.5 7.5 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96a7 7 0 0 0 1.62.94l.36 2.5a.5.5 0 0 0 .5.41h3.8a.5.5 0 0 0 .5-.41l.36-2.5a7 7 0 0 0 1.62-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>';
         const REVERSE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';
+        const HISTORY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3a9 9 0 1 0 8.49 6h-2.12A7 7 0 1 1 13 5a6.96 6.96 0 0 1 4.2 1.4L14.5 9H22V2.5l-3.05 3.05A8.96 8.96 0 0 0 13 3z"/><path d="M12.5 7.5h1.5v5l4 2.4-.75 1.3-4.75-2.85V7.5z"/></svg>';
         const NOVELAI_LOGO_SVG = '<svg viewBox="0 0 24 24" fill-rule="evenodd" aria-hidden="true"><path d="M5.861 18.918c-.829-1.368-1.838-2.504-3.04-3.289a.74.74 0 01-.18-1.045C4.817 11.764 8.199 4.378 9.97.359c.264-.601 1.17-.4 1.17.256v10.71a2.719 2.719 0 00-1.35 3.611l-3.935 3.982h.006zm.871 1.678c.415.924.763 1.92 1.04 2.948a.605.605 0 00.582.456h7.748a.61.61 0 00.583-.456 19.585 19.585 0 011.039-2.948l-2.06-2.085-1.718 1.738c.042.158.066.323.066.493 0 .997-.799 1.805-1.784 1.805a1.795 1.795 0 01-1.784-1.805c0-.997.799-1.806 1.784-1.806.15 0 .3.019.438.055l1.736-1.757-.979-.99a2.68 2.68 0 01-2.378 0l-4.3 4.352h-.013zm11.863-1.678c.829-1.368 1.838-2.504 3.04-3.289a.74.74 0 00.18-1.045C19.64 11.764 16.257 4.378 14.485.359c-.264-.601-1.17-.4-1.17.256v10.71a2.719 2.719 0 011.35 3.611l3.935 3.982h-.006z"/></svg>';
         const NAI_TAG_ALIASES = {
             'v': 'peace sign',
@@ -3155,10 +3434,10 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     --nai-scale: 1;
                     position: fixed;
                     z-index: 100000;
-                    width: 760px;
-                    height: 420px;
-                    min-width: 360px;
-                    min-height: 220px;
+                    width: 880px;
+                    height: 450px;
+                    min-width: min(620px, calc(100vw - 16px));
+                    min-height: min(315px, calc(100vh - 16px));
                     max-width: calc(100vw - 16px);
                     max-height: calc(100vh - 16px);
                     resize: none;
@@ -3236,7 +3515,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     padding: 5px 10px;
                     border-bottom: 1px solid var(--nai-popup-border-soft, #2b2d46);
                     color: var(--nai-popup-muted, #8f92ad);
-                    font-size: calc(12px * var(--nai-scale));
+                    font-size: calc(12px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.4;
                 }
                 .suggestion-alias {
@@ -3246,7 +3525,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     padding: 5px 10px;
                     border-bottom: 1px solid var(--nai-popup-border-soft, #2b2d46);
                     color: var(--nai-popup-muted, #8f92ad);
-                    font-size: calc(12px * var(--nai-scale));
+                    font-size: calc(12px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.4;
                 }
                 .suggestion-alias-text {
@@ -3266,7 +3545,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: transparent;
                     color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78));
                     font: inherit;
-                    font-size: calc(11.5px * var(--nai-scale));
+                    font-size: calc(11.5px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.4;
                     cursor: pointer;
                     opacity: 0.85;
@@ -3278,6 +3557,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 }
                 .suggestion-tabs {
                     display: flex;
+                    flex: 0 0 auto;
                     min-width: 0;
                     gap: 2px;
                     padding: 2px;
@@ -3295,7 +3575,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: transparent;
                     color: var(--nai-popup-muted, #8f92ad);
                     font-family: inherit;
-                    font-size: calc(14px * var(--nai-scale));
+                    font-size: calc(14px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.4;
                     white-space: nowrap;
                     cursor: pointer;
@@ -3311,32 +3591,17 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     font-weight: 600;
                     box-shadow: inset 0 -2px var(--nai-popup-accent, #e3cc78), 0 2px 8px rgba(0, 0, 0, 0.12);
                 }
-                .suggestion-tab-count {
-                    min-width: 15px;
-                    height: 15px;
-                    padding: 0 4px;
-                    border-radius: 999px;
-                    background: var(--nai-popup-surface, #20223a);
-                    color: var(--nai-popup-muted, #8f92ad);
-                    font-size: calc(10px * var(--nai-scale));
-                    line-height: 15px;
-                    text-align: center;
-                }
-                .suggestion-tab.active .suggestion-tab-count {
-                    background: var(--nai-popup-accent, #e3cc78);
-                    color: var(--nai-popup-accent-text, #17182b);
-                }
                 .suggestion-empty {
                     padding: 16px 12px;
                     color: var(--nai-popup-muted, #8f92ad);
-                    font-size: calc(12px * var(--nai-scale));
+                    font-size: calc(12px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.6;
                     text-align: center;
                 }
                 .suggestion-search {
-                    flex: 0 1 340px;
-                    width: 340px;
-                    min-width: 90px;
+                    flex: 0 1 calc(340px * var(--nai-scale, 1));
+                    width: calc(340px * var(--nai-scale, 1));
+                    min-width: calc(90px * var(--nai-scale, 1));
                     display: flex;
                     align-items: center;
                     gap: 6px;
@@ -3362,7 +3627,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: transparent;
                     color: var(--nai-popup-text, #e7e8f5);
                     font: inherit;
-                    font-size: calc(12px * var(--nai-scale));
+                    font-size: calc(12px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.4;
                 }
                 .suggestion-search input::placeholder { color: var(--nai-popup-muted, #8e91ab); opacity: 1; }
@@ -3379,7 +3644,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     border-radius: 5px;
                     background: transparent;
                     color: var(--nai-popup-muted, #8e91ab);
-                    font-size: calc(18px * var(--nai-scale));
+                    font-size: calc(18px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1;
                     transform: translateY(-2px);
                     cursor: pointer;
@@ -3473,7 +3738,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: transparent !important;
                     color: var(--nai-popup-muted, #8e91ab) !important;
                     font: inherit !important;
-                    font-size: calc(12px * var(--nai-scale)) !important;
+                    font-size: calc(12px * var(--nai-font-unit, 1) * var(--nai-scale)) !important;
                     line-height: 1 !important;
                     text-align: center !important;
                     vertical-align: middle !important;
@@ -3598,6 +3863,16 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 .suggestion-icon svg { width: calc(12px * var(--nai-scale)); height: calc(12px * var(--nai-scale)); }
                 .suggestion-icon.fav-icon svg { fill: var(--nai-popup-accent, #ffd76a); }
                 .suggestion-icon.excl-icon svg { fill: var(--nai-popup-danger, #ff7b7b); }
+                .suggestion-remove {
+                    padding: 0;
+                    border: 1px solid var(--nai-popup-border, #3a3d58);
+                    border-radius: 4px;
+                    background: var(--nai-popup-hint, #141527);
+                    color: var(--nai-popup-muted, #9da0bb);
+                    font: 700 calc(13px * var(--nai-scale))/1 var(--nai-popup-font, inherit);
+                    cursor: pointer;
+                }
+                .suggestion-remove:hover { border-color: var(--nai-popup-danger, #ff7b7b); color: var(--nai-popup-danger, #ff7b7b); }
                 .suggestion-en {
                     display: block;
                     width: 100%;
@@ -3609,7 +3884,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     overflow-wrap: normal;
                     padding: 0 calc(42px * var(--nai-scale));
                     color: var(--nai-popup-text, #f1f1fa);
-                    font-size: calc(16px * var(--nai-scale));
+                    font-size: calc(16px * var(--nai-font-unit, 1) * var(--nai-scale));
                     font-weight: 700;
                     line-height: 1.3;
                     text-align: center;
@@ -3637,7 +3912,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     border-radius: 3px;
                     background: var(--nai-popup-hint, #141527);
                     color: var(--nai-popup-muted, #9da0bb);
-                    font-size: calc(10px * var(--nai-scale));
+                    font-size: calc(10px * var(--nai-font-unit, 1) * var(--nai-scale));
                     font-weight: 700;
                     line-height: calc(14px * var(--nai-scale));
                     white-space: nowrap;
@@ -3662,7 +3937,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     padding: 0 calc(34px * var(--nai-scale));
                     text-align: center;
                     color: var(--nai-popup-muted, #a8abc4);
-                    font-size: calc(12.5px * var(--nai-scale));
+                    font-size: calc(12.5px * var(--nai-font-unit, 1) * var(--nai-scale));
                     font-weight: 500;
                     line-height: 1.25;
                 }
@@ -3681,7 +3956,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     border-radius: 3px;
                     background: var(--nai-popup-accent-soft, rgba(227, 204, 120, 0.08));
                     color: var(--nai-popup-accent, #e3cc78);
-                    font-size: calc(10px * var(--nai-scale));
+                    font-size: calc(10px * var(--nai-font-unit, 1) * var(--nai-scale));
                     font-weight: 700;
                     line-height: calc(14px * var(--nai-scale));
                     white-space: nowrap;
@@ -3698,7 +3973,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     min-width: 0;
                     overflow: visible;
                     color: var(--nai-popup-muted, #7f829c);
-                    font-size: calc(11px * var(--nai-scale));
+                    font-size: calc(11px * var(--nai-font-unit, 1) * var(--nai-scale));
                     font-weight: 600;
                     font-variant-numeric: tabular-nums;
                     text-align: right;
@@ -3737,7 +4012,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     grid-area: cat;
                     justify-self: start;
                     padding: 0 calc(4px * var(--nai-scale));
-                    font-size: calc(10px * var(--nai-scale));
+                    font-size: calc(10px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: calc(15px * var(--nai-scale));
                 }
                 .autocomplete-container[data-view-mode="list"] .suggestion-en {
@@ -3747,7 +4022,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     overflow: hidden;
                     text-overflow: ellipsis;
                     padding: 0;
-                    font-size: calc(15px * var(--nai-scale));
+                    font-size: calc(15px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.2;
                 }
                 .autocomplete-container[data-view-mode="list"] .suggestion-official {
@@ -3764,13 +4039,13 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     overflow: hidden;
                     text-overflow: ellipsis;
                     color: var(--nai-popup-muted, #bcbdd4);
-                    font-size: calc(12.5px * var(--nai-scale));
+                    font-size: calc(12.5px * var(--nai-font-unit, 1) * var(--nai-scale));
                 }
                 .autocomplete-container[data-view-mode="list"] .suggestion-count {
                     position: static;
                     grid-area: heat;
                     justify-self: end;
-                    font-size: calc(12px * var(--nai-scale));
+                    font-size: calc(12px * var(--nai-font-unit, 1) * var(--nai-scale));
                 }
                 .suggestion-footer {
                     display: flex;
@@ -3781,7 +4056,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     border-top: 1px solid var(--nai-popup-border-soft, #2b2d46);
                     background: var(--nai-popup-hint, #141527);
                     color: var(--nai-popup-muted, #7f829c);
-                    font-size: calc(11px * var(--nai-scale));
+                    font-size: calc(11px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.5;
                 }
                 .suggestion-footer span {
@@ -3807,7 +4082,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: var(--nai-popup-surface, #20223a);
                     color: var(--nai-popup-text, #c9cbe0);
                     font-family: ui-monospace, Consolas, monospace;
-                    font-size: calc(10px * var(--nai-scale));
+                    font-size: calc(10px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 15px;
                     text-align: center;
                 }
@@ -3837,7 +4112,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     padding: 4px 8px;
                     border-radius: 5px;
                     color: var(--nai-popup-text, #e8e8f2);
-                    font-size: calc(12px * var(--nai-scale));
+                    font-size: calc(12px * var(--nai-font-unit, 1) * var(--nai-scale));
                     cursor: pointer;
                 }
                 .tag-context-menu-item:hover { background: var(--nai-popup-hover, #2b2e4b); }
@@ -3890,7 +4165,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 }
                 .tag-detail-empty {
                     color: var(--nai-popup-muted, #8f92ad);
-                    font-size: calc(13px * var(--nai-scale));
+                    font-size: calc(13px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.6;
                 }
                 .tag-detail-head {
@@ -3899,7 +4174,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 .tag-detail-headmain { min-width: 0; }
                 .tag-detail-name {
                     color: var(--nai-popup-text, #f1f1fa);
-                    font-size: calc(18px * var(--nai-scale));
+                    font-size: calc(18px * var(--nai-font-unit, 1) * var(--nai-scale));
                     font-weight: 800;
                     line-height: 1.35;
                     text-align: center;
@@ -3908,7 +4183,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 .tag-detail-zh {
                     margin-top: calc(6px * var(--nai-scale));
                     color: var(--nai-popup-muted, #a8abc4);
-                    font-size: calc(14px * var(--nai-scale));
+                    font-size: calc(14px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.5;
                     text-align: center;
                     overflow-wrap: anywhere;
@@ -3919,7 +4194,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     gap: 8px;
                     margin-top: calc(8px * var(--nai-scale));
                     color: var(--nai-popup-muted, #8f92ad);
-                    font-size: calc(12px * var(--nai-scale));
+                    font-size: calc(12px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.45;
                     text-align: left;
                 }
@@ -3935,7 +4210,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 .tag-detail-meta {
                     margin-top: 8px;
                     color: var(--nai-popup-muted, #8f92ad);
-                    font-size: calc(13px * var(--nai-scale));
+                    font-size: calc(13px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.6;
                     text-align: center;
                 }
@@ -3947,7 +4222,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     overflow: auto;
                     border-top: 1px solid var(--nai-popup-border-soft, #2b2d46);
                     color: var(--nai-popup-muted, #9da0bb);
-                    font-size: calc(13px * var(--nai-scale));
+                    font-size: calc(13px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.55;
                     white-space: pre-wrap;
                 }
@@ -3969,7 +4244,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: var(--nai-popup-surface, rgba(255, 255, 255, 0.04));
                     color: var(--nai-popup-text, #e8e8f2);
                     font: inherit;
-                    font-size: calc(11px * var(--nai-scale));
+                    font-size: calc(11px * var(--nai-font-unit, 1) * var(--nai-scale));
                     white-space: nowrap;
                     cursor: pointer;
                 }
@@ -3985,12 +4260,12 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 .tag-detail-related[hidden] { display: none; }
                 .tag-detail-related-title {
                     color: var(--nai-popup-muted, #8f92ad);
-                    font-size: calc(12px * var(--nai-scale));
+                    font-size: calc(12px * var(--nai-font-unit, 1) * var(--nai-scale));
                 }
                 .tag-detail-related-sub {
                     margin-top: calc(8px * var(--nai-scale));
                     color: var(--nai-popup-muted, #8f92ad);
-                    font-size: calc(11.5px * var(--nai-scale));
+                    font-size: calc(11.5px * var(--nai-font-unit, 1) * var(--nai-scale));
                     opacity: 0.75;
                 }
                 .tag-detail-related-list {
@@ -4008,7 +4283,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: none;
                     color: var(--nai-popup-muted, #8f92ad);
                     font: inherit;
-                    font-size: calc(11px * var(--nai-scale));
+                    font-size: calc(11px * var(--nai-font-unit, 1) * var(--nai-scale));
                     text-align: left;
                     opacity: 0.6;
                     cursor: pointer;
@@ -4027,7 +4302,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: var(--nai-popup-surface, rgba(255, 255, 255, 0.04));
                     color: var(--nai-popup-text, #e8e8f2);
                     font: inherit;
-                    font-size: calc(12.5px * var(--nai-scale));
+                    font-size: calc(12.5px * var(--nai-font-unit, 1) * var(--nai-scale));
                     line-height: 1.5;
                     cursor: pointer;
                 }
@@ -4064,7 +4339,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     z-index: 2147483000;
                     width: calc(368px * var(--nai-pn));
                     max-width: calc(100vw - 20px);
-                    max-height: min(calc(660px * var(--nai-pn)), calc(100vh - 20px));
+                    max-height: calc(100vh - 20px);
                     display: none;
                     flex-direction: column;
                     overflow: hidden;
@@ -4076,7 +4351,32 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     color: var(--nai-popup-text, #e8e8f2);
                 }
                 .nai-settings-panel.is-open { display: flex; }
-                .nai-reverse-panel { width: calc(420px * var(--nai-pn)); height: min(calc(720px * var(--nai-pn)), calc(100vh - 20px)); max-height: calc(100vh - 20px); }
+                html.nai-float-anim .autocomplete-container.is-anim-in,
+                html.nai-float-anim .nai-settings-panel.is-anim-in {
+                    animation: nai-float-in .2s cubic-bezier(.22,.8,.28,1) both;
+                    will-change: transform, opacity;
+                }
+                html.nai-float-anim .autocomplete-container.is-closing,
+                html.nai-float-anim .nai-settings-panel.is-closing {
+                    animation: nai-float-out .15s ease-in both;
+                    will-change: transform, opacity;
+                }
+                html.nai-float-anim .nai-settings-panel.is-closing { display: flex; pointer-events: none; }
+                @keyframes nai-float-in {
+                    from { opacity: 0; transform: translate(var(--nai-float-x, 0px), var(--nai-float-y, 8px)) scale(.96); }
+                    to { opacity: 1; transform: none; }
+                }
+                @keyframes nai-float-out {
+                    from { opacity: 1; transform: none; }
+                    to { opacity: 0; transform: translate(var(--nai-float-x, 0px), var(--nai-float-y, 8px)) scale(.96); }
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    html.nai-float-anim .autocomplete-container.is-anim-in,
+                    html.nai-float-anim .nai-settings-panel.is-anim-in,
+                    html.nai-float-anim .autocomplete-container.is-closing,
+                    html.nai-float-anim .nai-settings-panel.is-closing { animation: none; will-change: auto; }
+                }
+                .nai-reverse-panel { width: calc(420px * var(--nai-pn)); max-height: calc(100vh - 20px); }
                 .nai-settings-head {
                     position: relative;
                     display: flex;
@@ -4106,7 +4406,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     display: flex;
                     align-items: center;
                     gap: calc(8px * var(--nai-pn));
-                    font-size: calc(15.5px * var(--nai-pn));
+                    font-size: calc(15.5px * var(--nai-font-unit, 1));
                     font-weight: 600;
                 }
                 .nai-settings-title::before {
@@ -4129,7 +4429,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     border-radius: 6px;
                     background: transparent;
                     color: var(--nai-popup-muted, #8e91ab);
-                    font-size: calc(19px * var(--nai-pn));
+                    font-size: calc(19px * var(--nai-font-unit, 1));
                     line-height: 1;
                     cursor: pointer;
                 }
@@ -4140,9 +4440,13 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 .nai-settings-body {
                     flex: 1 1 auto;
                     overflow-y: auto;
-                    padding: calc(2px * var(--nai-pn)) calc(12px * var(--nai-pn)) calc(12px * var(--nai-pn));
+                    padding: calc(2px * var(--nai-pn)) calc(12px * var(--nai-pn)) calc(8px * var(--nai-pn));
                 }
-                .nai-settings-section { padding-top: calc(10px * var(--nai-pn)); }
+                .nai-settings-section { padding-top: calc(8px * var(--nai-pn)); }
+                .nai-settings-section.is-titleless { padding-top: calc(2px * var(--nai-pn)); }
+                .nai-settings-section.is-titleless .nai-settings-section-body { padding-top: 0; }
+                .nai-settings-section.is-titleless .nai-settings-row { padding: calc(4px * var(--nai-pn)) 0; }
+                .nai-settings-section.is-titleless + .nai-settings-section.is-titleless { margin-top: calc(5px * var(--nai-pn)); border-top: 1px solid var(--nai-popup-border-soft, #2b2d46); }
                 .nai-settings-section-title {
                     display: flex;
                     align-items: center;
@@ -4154,7 +4458,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: transparent;
                     color: var(--nai-popup-muted, #8e91ab);
                     font: inherit;
-                    font-size: calc(11.5px * var(--nai-pn));
+                    font-size: calc(11.5px * var(--nai-font-unit, 1));
                     font-weight: 600;
                     letter-spacing: 0.06em;
                     text-align: left;
@@ -4183,7 +4487,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     transition: transform 0.18s ease;
                 }
                 .nai-settings-section-title.is-collapsed .nai-settings-chevron { transform: rotate(-90deg); }
-                .nai-settings-section-body { padding-top: calc(2px * var(--nai-pn)); }
+                .nai-settings-section-body { padding-top: 0; }
                 .nai-settings-section.is-collapsed .nai-settings-section-body { display: none; }
                 .nai-settings-foot {
                     display: flex;
@@ -4191,23 +4495,23 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     align-items: center;
                     justify-content: space-between;
                     gap: calc(4px * var(--nai-pn)) calc(10px * var(--nai-pn));
-                    padding-top: calc(11px * var(--nai-pn));
+                    padding-top: calc(5px * var(--nai-pn));
                     color: var(--nai-popup-muted, #8e91ab);
-                    font-size: calc(11.5px * var(--nai-pn));
-                    line-height: 1.5;
+                    font-size: calc(10.5px * var(--nai-font-unit, 1));
+                    line-height: 1.4;
                 }
                 .nai-settings-row {
                     display: flex;
                     align-items: center;
                     justify-content: space-between;
                     gap: calc(12px * var(--nai-pn));
-                    padding: calc(9px * var(--nai-pn)) 0;
+                    padding: calc(7px * var(--nai-pn)) 0;
                     border-bottom: 1px solid var(--nai-popup-border-soft, #2b2d46);
                 }
                 .nai-settings-row:last-child { border-bottom: 0; }
                 .nai-settings-label {
                     min-width: 0;
-                    font-size: calc(14px * var(--nai-pn));
+                    font-size: calc(14px * var(--nai-font-unit, 1));
                     line-height: 1.35;
                 }
                 .nai-settings-icon {
@@ -4224,9 +4528,9 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 }
                 .nai-settings-hint {
                     display: block;
-                    margin-top: calc(3px * var(--nai-pn));
+                    margin-top: calc(2px * var(--nai-pn));
                     color: var(--nai-popup-muted, #9a9db8);
-                    font-size: calc(12px * var(--nai-pn));
+                    font-size: calc(12px * var(--nai-font-unit, 1));
                     line-height: 1.45;
                 }
                 .nai-settings-switch {
@@ -4334,7 +4638,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 .nai-settings-range-value {
                     min-width: calc(36px * var(--nai-pn));
                     text-align: right;
-                    font-size: calc(12.5px * var(--nai-pn));
+                    font-size: calc(12.5px * var(--nai-font-unit, 1));
                     font-variant-numeric: tabular-nums;
                     color: var(--nai-popup-muted, #8e91ab);
                 }
@@ -4346,7 +4650,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: var(--nai-popup-surface, rgba(255, 255, 255, 0.04));
                     color: var(--nai-popup-text, #e8e8f2);
                     font: inherit;
-                    font-size: calc(12.5px * var(--nai-pn));
+                    font-size: calc(12.5px * var(--nai-font-unit, 1));
                     white-space: nowrap;
                     cursor: pointer;
                 }
@@ -4359,7 +4663,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 .nai-settings-note {
                     padding-top: calc(9px * var(--nai-pn));
                     color: var(--nai-popup-muted, #8e91ab);
-                    font-size: calc(11.5px * var(--nai-pn));
+                    font-size: calc(11.5px * var(--nai-font-unit, 1));
                     line-height: 1.5;
                 }
                 .nai-reverse { display: flex; flex-direction: column; gap: calc(9px * var(--nai-pn)); padding: calc(4px * var(--nai-pn)) 0 calc(6px * var(--nai-pn)); }
@@ -4376,7 +4680,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: var(--nai-popup-surface, rgba(255, 255, 255, 0.03));
                     color: var(--nai-popup-muted, #8e91ab);
                     font: inherit;
-                    font-size: calc(12px * var(--nai-pn));
+                    font-size: calc(12px * var(--nai-font-unit, 1));
                     cursor: pointer;
                     overflow: hidden;
                 }
@@ -4385,10 +4689,10 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 .nai-reverse-drop.has-image { padding: 0; border-style: solid; }
                 .nai-reverse-thumb { display: block; max-width: 100%; max-height: 200px; object-fit: contain; }
                 .nai-reverse-meta { display: flex; align-items: center; gap: calc(8px * var(--nai-pn)); min-width: 0; }
-                .nai-reverse-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nai-popup-muted, #8e91ab); font-size: calc(11.5px * var(--nai-pn)); }
-                .nai-reverse-clear { border: 0; background: none; color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); font: inherit; font-size: calc(11.5px * var(--nai-pn)); cursor: pointer; padding: 0; }
+                .nai-reverse-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nai-popup-muted, #8e91ab); font-size: calc(11.5px * var(--nai-font-unit, 1)); }
+                .nai-reverse-clear { border: 0; background: none; color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); font: inherit; font-size: calc(11.5px * var(--nai-font-unit, 1)); cursor: pointer; padding: 0; }
                 .nai-reverse-start { width: 100%; text-align: center; }
-                .nai-reverse-status { font-size: calc(11.5px * var(--nai-pn)); line-height: 1.5; }
+                .nai-reverse-status { font-size: calc(11.5px * var(--nai-font-unit, 1)); line-height: 1.5; }
                 .nai-reverse-status.is-error { color: var(--nai-popup-danger, #e88); }
                 .nai-reverse-tags { display: flex; flex-wrap: wrap; gap: calc(5px * var(--nai-pn)); max-height: calc(160px * var(--nai-pn)); overflow-y: auto; }
                 .nai-reverse-tag {
@@ -4401,20 +4705,20 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: var(--nai-popup-surface, rgba(255, 255, 255, 0.04));
                     color: var(--nai-popup-muted, #8e91ab);
                     font: inherit;
-                    font-size: calc(11.5px * var(--nai-pn));
+                    font-size: calc(11.5px * var(--nai-font-unit, 1));
                     cursor: pointer;
                 }
                 .nai-reverse-tag.is-selected { border-color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); background: var(--nai-fab-accent-soft, rgba(227, 204, 120, 0.12)); }
                 .nai-reverse-tag-score { opacity: 0.65; font-variant-numeric: tabular-nums; }
                 .nai-reverse-actions { display: flex; align-items: center; justify-content: flex-end; gap: calc(8px * var(--nai-pn)); }
                 .nai-workbench-tabs { display: flex; gap: calc(4px * var(--nai-pn)); padding-bottom: calc(9px * var(--nai-pn)); border-bottom: 1px solid var(--nai-popup-border, #3d3f5c); }
-                .nai-workbench-tab { flex: 1; padding: calc(6px * var(--nai-pn)) 0; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--nai-popup-muted, #8e91ab); font: inherit; font-size: calc(12.5px * var(--nai-pn)); cursor: pointer; }
+                .nai-workbench-tab { flex: 1; padding: calc(6px * var(--nai-font-unit, 1)) 0; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--nai-popup-muted, #8e91ab); font: inherit; font-size: calc(12.5px * var(--nai-font-unit, 1)); cursor: pointer; }
                 .nai-workbench-tab:hover { color: var(--nai-popup-text, #e8e8f2); }
                 .nai-workbench-tab.is-active { border-color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); background: var(--nai-fab-accent-soft, rgba(227, 204, 120, 0.12)); }
                 .nai-workbench-view { padding-top: calc(9px * var(--nai-pn)); }
                 .nai-history { display: flex; flex-direction: column; gap: calc(9px * var(--nai-pn)); }
                 .nai-history-tools { display: flex; align-items: center; gap: calc(6px * var(--nai-pn)); }
-                .nai-history-search { flex: 1; min-width: 0; padding: calc(5px * var(--nai-pn)) calc(9px * var(--nai-pn)); border: 1px solid var(--nai-popup-border, #3d3f5c); border-radius: 7px; background: var(--nai-popup-surface, rgba(255, 255, 255, 0.04)); color: var(--nai-popup-text, #e8e8f2); font: inherit; font-size: calc(12px * var(--nai-pn)); }
+                .nai-history-search { flex: 1; min-width: 0; padding: calc(5px * var(--nai-font-unit, 1)) calc(9px * var(--nai-font-unit, 1)); border: 1px solid var(--nai-popup-border, #3d3f5c); border-radius: 7px; background: var(--nai-popup-surface, rgba(255, 255, 255, 0.04)); color: var(--nai-popup-text, #e8e8f2); font: inherit; font-size: calc(12px * var(--nai-font-unit, 1)); }
                 .nai-history-favfilter { display: inline-flex; align-items: center; justify-content: center; width: calc(30px * var(--nai-pn)); height: calc(30px * var(--nai-pn)); padding: 0; border: 1px solid var(--nai-popup-border, #3d3f5c); border-radius: 7px; background: var(--nai-popup-surface, rgba(255, 255, 255, 0.04)); color: var(--nai-popup-muted, #8e91ab); cursor: pointer; }
                 .nai-history-favfilter svg { width: calc(14px * var(--nai-pn)); height: calc(14px * var(--nai-pn)); fill: currentColor; }
                 .nai-history-favfilter.is-active { border-color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); }
@@ -4424,21 +4728,21 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 .nai-history-thumb { width: calc(44px * var(--nai-pn)); height: calc(44px * var(--nai-pn)); flex: none; object-fit: cover; border-radius: 5px; background: var(--nai-popup-surface, rgba(255, 255, 255, 0.04)); }
                 .nai-history-info { flex: 1; min-width: 0; }
                 .nai-history-line { display: flex; align-items: center; gap: calc(8px * var(--nai-pn)); }
-                .nai-history-date { color: var(--nai-popup-muted, #8e91ab); font-size: calc(11px * var(--nai-pn)); font-variant-numeric: tabular-nums; }
-                .nai-history-rating { color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); font-size: calc(11px * var(--nai-pn)); }
-                .nai-history-tags { margin-top: calc(3px * var(--nai-pn)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nai-popup-muted, #8e91ab); font-size: calc(11px * var(--nai-pn)); }
+                .nai-history-date { color: var(--nai-popup-muted, #8e91ab); font-size: calc(11px * var(--nai-font-unit, 1)); font-variant-numeric: tabular-nums; }
+                .nai-history-rating { color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); font-size: calc(11px * var(--nai-font-unit, 1)); }
+                .nai-history-tags { margin-top: calc(3px * var(--nai-font-unit, 1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nai-popup-muted, #8e91ab); font-size: calc(11px * var(--nai-font-unit, 1)); }
                 .nai-history-fav, .nai-history-del { display: inline-flex; align-items: center; justify-content: center; width: calc(24px * var(--nai-pn)); height: calc(24px * var(--nai-pn)); flex: none; padding: 0; border: 0; background: none; color: var(--nai-popup-muted, #8e91ab); cursor: pointer; }
                 .nai-history-fav svg, .nai-history-del svg { width: calc(14px * var(--nai-pn)); height: calc(14px * var(--nai-pn)); fill: currentColor; }
                 .nai-history-fav:hover, .nai-history-del:hover { color: var(--nai-popup-text, #e8e8f2); }
                 .nai-history-fav.is-fav { color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); }
-                .nai-history-empty { padding: calc(18px * var(--nai-pn)) 0; text-align: center; color: var(--nai-popup-muted, #8e91ab); font-size: calc(12px * var(--nai-pn)); }
+                .nai-history-empty { padding: calc(18px * var(--nai-font-unit, 1)) 0; text-align: center; color: var(--nai-popup-muted, #8e91ab); font-size: calc(12px * var(--nai-font-unit, 1)); }
                 .nai-history-clear { align-self: flex-end; }
                 .nai-nsfw { margin-top: calc(12px * var(--nai-pn)); padding-top: calc(12px * var(--nai-pn)); border-top: 1px solid var(--nai-popup-border, #3d3f5c); }
-                .nai-ratings-lead { margin-top: calc(10px * var(--nai-pn)); text-align: center; font-size: calc(20px * var(--nai-pn)); font-weight: 600; color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); }
+                .nai-ratings-lead { margin-top: calc(10px * var(--nai-font-unit, 1)); text-align: center; font-size: calc(20px * var(--nai-font-unit, 1)); font-weight: 600; color: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); }
                 .nai-ratings-lead-track { height: calc(8px * var(--nai-pn)); margin-top: calc(7px * var(--nai-pn)); border-radius: 999px; background: var(--nai-popup-border, #3d3f5c); overflow: hidden; }
                 .nai-ratings-lead-fill { height: 100%; border-radius: 999px; background: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); }
                 .nai-ratings-rows { display: grid; gap: calc(8px * var(--nai-pn)); margin-top: calc(12px * var(--nai-pn)); }
-                .nai-ratings-row { position: relative; display: flex; align-items: center; justify-content: space-between; padding-bottom: calc(6px * var(--nai-pn)); font-size: calc(11.5px * var(--nai-pn)); color: var(--nai-popup-text, #e8e8f2); }
+                .nai-ratings-row { position: relative; display: flex; align-items: center; justify-content: space-between; padding-bottom: calc(6px * var(--nai-font-unit, 1)); font-size: calc(11.5px * var(--nai-font-unit, 1)); color: var(--nai-popup-text, #e8e8f2); }
                 .nai-ratings-value { font-variant-numeric: tabular-nums; color: var(--nai-popup-muted, #8e91ab); }
                 .nai-ratings-track { position: absolute; left: 0; right: 0; bottom: 0; height: calc(3px * var(--nai-pn)); border-radius: 999px; background: repeating-linear-gradient(90deg, var(--nai-popup-border, #3d3f5c) 0 2px, transparent 2px 5px); overflow: hidden; }
                 .nai-ratings-fill { height: 100%; border-radius: 999px; background: var(--nai-fab-accent, var(--nai-popup-accent, #e3cc78)); }
@@ -4452,7 +4756,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     align-items: center;
                     gap: calc(5px * var(--nai-pn));
                     color: var(--nai-popup-muted, #9a9db8);
-                    font-size: calc(12px * var(--nai-pn));
+                    font-size: calc(12px * var(--nai-font-unit, 1));
                     line-height: 1.4;
                 }
                 .nai-settings-key-row kbd {
@@ -4464,7 +4768,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     background: var(--nai-popup-hint, #141527);
                     color: var(--nai-popup-text, #e8e8f2);
                     font-family: inherit;
-                    font-size: calc(11px * var(--nai-pn));
+                    font-size: calc(11px * var(--nai-font-unit, 1));
                     line-height: 1.5;
                     text-align: center;
                 }
@@ -4508,7 +4812,21 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             } catch (_) { }
         }
 
+        function promptHasFocus(input) {
+            if (!input) return false;
+            if (searchBoxFocused || popupPinned) return true;
+            try {
+                const active = document.activeElement;
+                if (!active) return false;
+                if (active === input || input.contains(active)) return true;
+                const container = resolvePromptContainer(input);
+                return !!(container && (container === active || container.contains(active)));
+            } catch (_) { return false; }
+        }
+
         function refreshPopupAfterFavoriteChange() {
+            suggestionRowsCache = null;
+            if (!popup || !isPopupActive || !popup.classList.contains('is-open') || popup.style.display === 'none') return;
             const rect = popup && popup.style.display !== 'none' ? popup.getBoundingClientRect() : null;
             if (!rect || !rect.width || !rect.height) {
                 if (activeView === 'favorites') {
@@ -4789,7 +5107,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             if (category === 4) {
                 return [
                     { key: 'general', category: 'general', take: 4, title: settingsText('外观特征', 'Appearance') },
-                    { key: 'character', category: 'character', take: 4, title: settingsText('同作品角色', 'Same series') },
+                    { key: 'character', category: 'character', take: 4, title: settingsText('同作品角色', 'From the same series') },
                 ];
             }
             if (category === 3) {
@@ -4800,7 +5118,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             }
             if (category === 1) {
                 return [
-                    { key: 'character', category: 'character', take: 5, title: settingsText('常画角色', 'Characters drawn') },
+                    { key: 'character', category: 'character', take: 5, title: settingsText('常画角色', 'Frequently drawn characters') },
                     { key: 'general', category: 'general', take: 3, title: settingsText('常见元素', 'Common elements') },
                 ];
             }
@@ -4880,6 +5198,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         }
         async function acceptReverseImage(file) {
             if (!file || !/^image\//.test(file.type || '')) return;
+            hidePopup();
             reverseImage = file;
             reverseName = file.name || 'image';
             reverseUploadDataUrl = '';
@@ -4937,7 +5256,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 reverseMessage = /429|rate/i.test(reason)
                     ? settingsText('请求过于频繁，请稍后再试', 'Too many requests. Try again later.')
                     : /timeout|network/i.test(reason)
-                        ? settingsText('网络连接失败，请检查网络后重试', 'Network connection failed. Check your connection and retry.')
+                        ? settingsText('网络连接失败，请检查网络后重试', 'Connection failed. Please try again.')
                         : /bad-result|bad-rating|inference-error|no-complete-event/.test(reason)
                             ? settingsText('识别失败，请换一张图片试试', 'Detection failed. Try another image.')
                             : settingsText('反推失败，请稍后重试', 'Detection failed. Please try again.');
@@ -5018,6 +5337,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             }
             reverseTab = 'reverse';
             renderReversePanel();
+            syncHeaderMenuActive();
         }
         function copyReverseTags(button) {
             if (!reverseSelected.size) return;
@@ -5235,7 +5555,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             }
             const single = blocks.length === 1;
             const note = offline
-                ? `<button type="button" class="tag-detail-related-note" data-related-retry="1">${settingsText('共现接口暂时不可用，以下是本地推荐 · 点此重试', 'Related tags are offline — showing local picks · tap to retry')}</button>`
+                ? `<button type="button" class="tag-detail-related-note" data-related-retry="1">${settingsText('共现接口暂时不可用，以下是本地推荐 · 点此重试', 'Related tags are unavailable — showing local suggestions · Click to retry')}</button>`
                 : '';
             section.innerHTML = relatedSectionTitle() + blocks.map((group) => [
                 single ? '' : `<div class="tag-detail-related-sub">${escapeSuggestionHtml(group.title)}</div>`,
@@ -5246,7 +5566,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             const section = card.querySelector('[data-role="related"]');
             if (!section) return;
             section.hidden = false;
-            section.innerHTML = `${relatedSectionTitle()}<div class="tag-detail-related-list"><button type="button" class="tag-detail-chip is-retry" data-related-retry="1">${settingsText('加载失败，点此重试', 'Failed — tap to retry')}</button></div>`;
+            section.innerHTML = `${relatedSectionTitle()}<div class="tag-detail-related-list"><button type="button" class="tag-detail-chip is-retry" data-related-retry="1">${settingsText('加载失败，点此重试', 'Failed to load — click to retry')}</button></div>`;
         }
         function loadTagRelated(tag, card) {
             const section = card.querySelector('[data-role="related"]');
@@ -5297,7 +5617,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 const canApply = normalizeAliasKey(lastQuery) === normalizeAliasKey(tag.en);
                 row.hidden = false;
                 row.innerHTML = `<span class="tag-detail-alias-text">${settingsText('Danbooru 已把该标签改名为', 'Renamed on Danbooru to')} <b>${escapeSuggestionHtml(aliasDisplayName(alias))}</b></span>`
-                    + (canApply ? `<button type="button" data-action="alias-apply">${settingsText('改用', 'Use')}</button>` : '');
+                    + (canApply ? `<button type="button" data-action="alias-apply">${settingsText('改用', 'Use this name')}</button>` : '');
                 const applyButton = row.querySelector('[data-action="alias-apply"]');
                 if (!applyButton) return;
                 applyButton.addEventListener('mousedown', (event) => {
@@ -5332,12 +5652,20 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             const descText = official
                 ? officialDesc
                 : (notes || settingsText('正在加载 Danbooru 简介…', 'Loading the Danbooru summary…'));
+            if (card.dataset.tag === tag.en && card.querySelector('[data-role="desc"]')) {
+                const countLine = card.querySelectorAll('.tag-detail-meta-line')[1];
+                const label = settingsText('数量：', 'Posts: ');
+                if (countLine && countLine.textContent !== label + fullCount) {
+                    countLine.textContent = label + fullCount;
+                }
+                return;
+            }
             card.dataset.tag = tag.en;
             const zhLine = isChineseLocale
                 ? `<div class="tag-detail-zh">${zh ? escapeSuggestionHtml(zh) : settingsText('暂无翻译', 'No translation yet')}</div>`
                 : '';
             const copyZhButton = isChineseLocale
-                ? `<button type="button" data-action="copy-zh">${settingsText('复制中文', 'Copy Chinese')}</button>`
+                ? `<button type="button" data-action="copy-zh">${settingsText('复制中文', 'Copy Chinese name')}</button>`
                 : '';
             card.innerHTML = `<div class="tag-detail-head">
                 <div class="tag-detail-headmain">
@@ -5470,10 +5798,6 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         }
 
         const SETTINGS_FOLD_KEY = 'nai_settings_fold_state_v1';
-        const SETTINGS_PANEL_KEY = 'nai_settings_panel_state_v1';
-        const REVERSE_PANEL_KEY = 'nai_reverse_panel_state_v1';
-        const REVERSE_MIN_WIDTH = 280;
-        const REVERSE_MIN_HEIGHT = 180;
         const RESIZE_MODES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
         const RESIZE_ZONE_HTML = RESIZE_MODES.map((m) => `<div class="nai-resize-zone nai-resize-${m}" data-resize-mode="${m}" aria-hidden="true"></div>`).join('');
         function attachResizeZones(panel, minWidth, minHeight, onResize, onCommit) {
@@ -5567,6 +5891,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         let reversePanel = null;
         let reverseFab = null;
         let settingsFab = null;
+        let historyFab = null;
         let activeFeature = null;
         let menuExpanded = false;
 
@@ -5621,9 +5946,13 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         const SETTINGS_ICON_ATTRS = 'viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
         const LANGUAGE_ICON_SVG = `<svg ${SETTINGS_ICON_ATTRS}><circle cx="8" cy="8" r="6"/><ellipse cx="8" cy="8" rx="2.85" ry="6"/><path d="M2 8h12"/></svg>`;
         const ZOOM_ICON_SVG = `<svg ${SETTINGS_ICON_ATTRS}><circle cx="6.8" cy="6.8" r="4.4"/><path d="M10.1 10.1 13.8 13.8"/><path d="M6.8 4.9v3.8M4.9 6.8h3.8"/></svg>`;
+        const FONT_ICON_SVG = `<svg ${SETTINGS_ICON_ATTRS}><path d="M3.2 4.2h6.6M6.5 4.2v8.2M4.8 12.4h3.4"/><path d="M10.2 12.4 12.7 6l2.5 6.4M11 10.6h3.4"/></svg>`;
+        const MOTION_ICON_SVG = `<svg ${SETTINGS_ICON_ATTRS}><path d="M2.6 5.4h5.2M2.6 8h8.6M2.6 10.6h5.2"/><path d="m11.2 4.2 2.2 1.2-2.2 1.2M11.2 9.6l2.2 1.2-2.2 1.2"/></svg>`;
+        const OPACITY_ICON_SVG = `<svg ${SETTINGS_ICON_ATTRS}><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 1 0 12Z" fill="currentColor" stroke="none"/></svg>`;
         const AUTO_FORMAT_ICON_SVG = `<svg ${SETTINGS_ICON_ATTRS}><path d="M6.5 2.6c.5 2.8 1.7 4 4.5 4.5-2.8.5-4 1.7-4.5 4.5-.5-2.8-1.7-4-4.5-4.5 2.8-.5 4-1.7 4.5-4.5Z" fill="currentColor" stroke-width="1"/><path d="M12.4 9.4c.24 1.34.82 1.92 2.16 2.16-1.34.24-1.92.82-2.16 2.16-.24-1.34-.82-1.92-2.16-2.16 1.34-.24 1.92-.82 2.16-2.16Z" fill="currentColor" stroke-width="1"/></svg>`;
         const CLEANUP_ICON_SVG = `<svg ${SETTINGS_ICON_ATTRS}><path d="M2.9 4.8h10.2"/><path d="M6.3 4.8V3.5c0-.45.35-.8.8-.8h1.8c.45 0 .8.35.8.8v1.3"/><path d="M4.7 4.8 5.5 13.25c.05.5.47.85.97.85h3.06c.5 0 .92-.35.97-.85L11.3 4.8"/><g stroke-width="1.25"><path d="M6.7 7.5v3.8"/><path d="M9.3 7.5v3.8"/></g></svg>`;
         const CLOUD_ICON_SVG = `<svg ${SETTINGS_ICON_ATTRS}><path d="M5 11.4c-1.3 0-2.2-.9-2.2-2.1 0-1.1.8-2 1.9-2.1.4-1.8 1.9-3.1 3.7-3.1 1.8 0 3.3 1.3 3.6 3.1 1.1.2 1.9 1.1 1.9 2.2 0 1.1-.9 2-2 2Z"/></svg>`;
+        const COLOR_ICON_SVG = `<svg ${SETTINGS_ICON_ATTRS}><path d="M13.4 8.1c0 2.9-2.4 5.2-5.4 5.2S2.6 11 2.6 8.1 5 2.9 8 2.9s5.4 2.3 5.4 5.2Z"/><circle cx="5.9" cy="6.4" r=".95" fill="currentColor" stroke="none"/><circle cx="8.2" cy="5" r=".95" fill="currentColor" stroke="none"/><circle cx="10.4" cy="6.6" r=".95" fill="currentColor" stroke="none"/></svg>`;
         function settingsSwitch(key, checked, label, disabled = false) {
             return `<button class="nai-settings-switch" type="button" role="switch" aria-checked="${checked ? 'true' : 'false'}" data-setting="${key}" aria-label="${escapeSuggestionHtml(label)}"${disabled ? ' disabled' : ''}></button>`;
         }
@@ -5631,14 +5960,17 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         function settingsSection(id, title, content, extra = '') {
             const foldable = Boolean(id);
             const folded = foldable && isSectionFolded(id);
-            const head = foldable
+            const titleless = !title && !extra;
+            const head = titleless ? '' : (foldable
                 ? `<button class="nai-settings-section-title is-foldable${folded ? ' is-collapsed' : ''}" type="button" data-fold="${id}" aria-expanded="${folded ? 'false' : 'true'}" aria-label="${escapeSuggestionHtml(title)}"><span class="nai-settings-section-label">${escapeSuggestionHtml(title)}</span><span class="nai-settings-section-extra">${extra}${FOLD_CHEVRON_SVG}</span></button>`
-                : `<div class="nai-settings-section-title"><span class="nai-settings-section-label">${escapeSuggestionHtml(title)}</span>${extra ? `<span class="nai-settings-section-extra">${extra}</span>` : ''}</div>`;
-            return `<div class="nai-settings-section${folded ? ' is-collapsed' : ''}" data-section="${id || ''}">${head}<div class="nai-settings-section-body">${content}</div></div>`;
+                : `<div class="nai-settings-section-title"><span class="nai-settings-section-label">${escapeSuggestionHtml(title)}</span>${extra ? `<span class="nai-settings-section-extra">${extra}</span>` : ''}</div>`);
+            return `<div class="nai-settings-section${titleless ? ' is-titleless' : ''}${folded ? ' is-collapsed' : ''}" data-section="${id || ''}">${head}<div class="nai-settings-section-body">${content}</div></div>`;
         }
         function settingsPanelScale() {
-            const vmin = Math.min(innerWidth, innerHeight);
-            return Math.round(Math.max(1, Math.min(1.18, vmin / 980)) * 100) / 100;
+            const byHeight = (innerHeight - 60) / 620;
+            const byWidth = (innerWidth - 60) / 380;
+            const raw = Math.min(byHeight, byWidth);
+            return Math.round(Math.max(1, Math.min(1.45, raw)) * 100) / 100;
         }
         let pageZoomRoot = null;
         let pageZoomObserver = null;
@@ -5687,6 +6019,137 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     if (!pageZoomRoot || !document.contains(pageZoomRoot)) applyPageZoom();
                 });
                 pageZoomObserver.observe(document.body, { childList: true });
+            }
+        }
+        function isWithinHelperNode(element) {
+            let node = element;
+            while (node && node.nodeType === 1) {
+                if (isHelperNode(node)) return true;
+                node = node.parentElement;
+            }
+            return false;
+        }
+        function readNativeFontPx() {
+            for (const selector of NAI_NATIVE_FONT_CANDIDATES) {
+                const element = document.querySelector(selector);
+                if (!element || isWithinHelperNode(element)) continue;
+                const size = parseFloat(getComputedStyle(element).fontSize);
+                if (Number.isFinite(size) && size >= 8 && size <= 40) return size;
+            }
+            return 14;
+        }
+        function applyMenuFontUnit() {
+            const root = document.documentElement;
+            const unit = (nativeFontPx / 14) * fontScale;
+            root.style.setProperty('--nai-font-unit', String(Math.round(unit * 1000) / 1000));
+        }
+        function markPageFont(element) {
+            if (!element || element.nodeType !== 1) return;
+            if (isWithinHelperNode(element)) return;
+            if (element.hasAttribute('data-nai-font-orig')) return;
+            const directText = Array.from(element.childNodes).some((child) => child.nodeType === 3 && String(child.nodeValue || '').trim());
+            const role = element.getAttribute('role');
+            const interactive = /^(BUTTON|A|INPUT|TEXTAREA|SELECT|LABEL)$/.test(element.tagName) || role === 'button' || role === 'menuitem';
+            if (!directText && !interactive) return;
+            let orig = '';
+            try { orig = getComputedStyle(element).fontSize; } catch (_) { }
+            if (!orig) return;
+            element.setAttribute('data-nai-font-orig', orig);
+            element.style.setProperty('font-size', `calc(${orig} * var(--nai-font-factor, 1))`, 'important');
+        }
+        function queuePageFontNodes(root) {
+            if (!root || root.nodeType !== 1 || !document.contains(root)) return;
+            if (pageFontPending.length > 2000) return;
+            pageFontPending.push(root);
+            schedulePageFontFlush();
+        }
+        function schedulePageFontFlush() {
+            if (pageFontFrame || (!pageFontPending.length && !pageFontScanWalker)) return;
+            pageFontFrame = requestAnimationFrame(flushPageFontWork);
+        }
+        function flushPageFontWork() {
+            pageFontFrame = 0;
+            let budget = 700;
+            if (pageFontScanWalker) {
+                while (budget > 0) {
+                    const el = pageFontScanWalker.nextNode();
+                    if (!el) { pageFontScanWalker = null; break; }
+                    markPageFont(el);
+                    budget--;
+                }
+            }
+            while (budget > 0 && pageFontPending.length) {
+                const root = pageFontPending.shift();
+                if (!document.contains(root)) continue;
+                if (!root.childElementCount) {
+                    markPageFont(root);
+                    budget--;
+                    continue;
+                }
+                const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+                let el = root;
+                while (el && budget > 0) {
+                    markPageFont(el);
+                    budget--;
+                    el = walker.nextNode();
+                }
+                if (el) queuePageFontNodes(el);
+            }
+            if (pageFontScanWalker || pageFontPending.length) schedulePageFontFlush();
+        }
+        function applyPageFontScale() {
+            const root = document.documentElement;
+            root.style.setProperty('--nai-font-factor', String(Math.round(fontScale * 1000) / 1000));
+            if (Math.abs(fontScale - 1) < 0.005) {
+                if (pageFontObserver) { pageFontObserver.disconnect(); pageFontObserver = null; }
+                pageFontPending = [];
+                pageFontScanWalker = null;
+                if (pageFontFrame) { cancelAnimationFrame(pageFontFrame); pageFontFrame = 0; }
+                if (pageFontStyleEl) delete pageFontStyleEl.dataset.scanned;
+                return;
+            }
+            if (!pageFontObserver) initPageFontObserver();
+            if (pageFontStyleEl && !pageFontStyleEl.dataset.scanned) {
+                pageFontStyleEl.dataset.scanned = '1';
+                if (document.body) {
+                    pageFontScanWalker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+                    schedulePageFontFlush();
+                }
+            }
+        }
+        function initPageFontObserver() {
+            if (!document.body) return;
+            if (!pageFontStyleEl) {
+                pageFontStyleEl = document.createElement('style');
+                pageFontStyleEl.setAttribute('data-nai-font-anchor', '1');
+                (document.head || document.documentElement).appendChild(pageFontStyleEl);
+            }
+            if (pageFontObserver) return;
+            pageFontObserver = new MutationObserver((mutations) => {
+                if (Math.abs(fontScale - 1) < 0.005) return;
+                for (const mutation of mutations) {
+                    if (mutation.type !== 'childList') continue;
+                    for (const node of mutation.addedNodes) {
+                        if (node.nodeType === 1) queuePageFontNodes(node);
+                    }
+                }
+            });
+            pageFontObserver.observe(document.body, { childList: true, subtree: true });
+        }
+        function initFontSync() {
+            nativeFontPx = readNativeFontPx();
+            applyMenuFontUnit();
+            applyPageFontScale();
+            [400, 1200, 2600].forEach((delay) => setTimeout(() => {
+                if (nativeFontPx === 14) nativeFontPx = readNativeFontPx();
+                applyMenuFontUnit();
+            }, delay));
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', () => {
+                    nativeFontPx = readNativeFontPx();
+                    applyMenuFontUnit();
+                    applyPageFontScale();
+                }, { once: true });
             }
         }
         function getHelperVersion() {
@@ -5896,7 +6359,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         function runPromptCleanup() {
             const input = findPromptInput();
             if (!input) {
-                naiZhToast(settingsText('先点一下提示词输入框', 'Click into the prompt box first'));
+                naiZhToast(settingsText('先点一下提示词输入框', 'Click in the prompt field first'));
                 return;
             }
             const before = readPromptText(input);
@@ -5915,14 +6378,14 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             }
             writePromptText(input, result.text);
             if (!result.duplicates && !result.tidy) {
-                naiZhToast(settingsText('已在结尾补上逗号', 'Added the trailing comma'));
+                naiZhToast(settingsText('已在结尾补上逗号', 'Added a trailing comma'));
                 return;
             }
             const parts = [];
             if (result.duplicates) parts.push(settingsText(`移除 ${result.duplicates} 个重复标签`, `${result.duplicates} duplicate${result.duplicates > 1 ? 's' : ''} removed`));
             if (result.tidy) parts.push(settingsText(`整理 ${result.tidy} 处格式`, `${result.tidy} formatting fix${result.tidy > 1 ? 'es' : ''}`));
             if (result.addedComma) parts.push(settingsText('结尾补上逗号', 'trailing comma added'));
-            naiZhToast(parts.length ? parts.join(settingsText('，', ', ')) : settingsText('提示词已整理', 'Prompt cleaned'));
+            naiZhToast(parts.length ? parts.join(settingsText('，', ', ')) : settingsText('提示词已整理', 'Prompt tidied'));
         }
 
         function translationsErrorText(message) {
@@ -5973,12 +6436,34 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     + `<input type="range" data-setting="ui-scale" min="${UI_SCALE_MIN}" max="${UI_SCALE_MAX}" step="5" value="${value}" aria-label="${escapeSuggestionHtml(settingsText('网页大小', 'Page zoom'))}"></div>`
                     + `<span class="nai-settings-range-value" data-role="ui-scale-value">${value}%</span></div>`;
             };
+            const fontScalePercent = Math.max(FONT_SCALE_MIN, Math.min(FONT_SCALE_MAX, Math.round(fontScale * 100)));
+            const fontScaleRange = (value) => {
+                const fill = Math.round(((value - FONT_SCALE_MIN) / (FONT_SCALE_MAX - FONT_SCALE_MIN)) * 100);
+                const defaultFill = Math.round(((FONT_SCALE_DEFAULT - FONT_SCALE_MIN) / (FONT_SCALE_MAX - FONT_SCALE_MIN)) * 100);
+                return `<div class="nai-settings-range"><div class="nai-range" style="--nai-range-fill:${fill}%;--nai-range-default:${defaultFill}%">`
+                    + `<div class="nai-range-rail"><div class="nai-range-fill"></div><i class="nai-range-default" aria-hidden="true"></i><span class="nai-range-knob"></span></div>`
+                    + `<input type="range" data-setting="font-scale" min="${FONT_SCALE_MIN}" max="${FONT_SCALE_MAX}" step="5" value="${value}" aria-label="${escapeSuggestionHtml(settingsText('字体大小', 'Font size'))}"></div>`
+                    + `<span class="nai-settings-range-value" data-role="font-scale-value">${value}%</span></div>`;
+            };
+            const pluginOpacityPercent = Math.max(UI_OPACITY_MIN, Math.min(UI_OPACITY_MAX, Math.round(pluginOpacity * 100)));
+            const pluginOpacityRange = (value) => {
+                const fill = Math.round(((value - UI_OPACITY_MIN) / (UI_OPACITY_MAX - UI_OPACITY_MIN)) * 100);
+                const defaultFill = Math.round(((UI_OPACITY_DEFAULT - UI_OPACITY_MIN) / (UI_OPACITY_MAX - UI_OPACITY_MIN)) * 100);
+                return `<div class="nai-settings-range"><div class="nai-range" style="--nai-range-fill:${fill}%;--nai-range-default:${defaultFill}%">`
+                    + `<div class="nai-range-rail"><div class="nai-range-fill"></div><i class="nai-range-default" aria-hidden="true"></i><span class="nai-range-knob"></span></div>`
+                    + `<input type="range" data-setting="ui-opacity" min="${UI_OPACITY_MIN}" max="${UI_OPACITY_MAX}" step="5" value="${value}" aria-label="${escapeSuggestionHtml(settingsText('界面透明度', 'Interface opacity'))}"></div>`
+                    + `<span class="nai-settings-range-value" data-role="ui-opacity-value">${value}%</span></div>`;
+            };
             const generalContent = [
-                settingsRow(settingsText('界面语言', 'Interface language'), settingsText('网页与助手界面同步切换', 'Switches the page and the helper together'), `<select class="nai-settings-select" data-setting="locale"><option value="zh"${currentLocale === 'zh' ? ' selected' : ''}>中文</option><option value="en"${currentLocale === 'en' ? ' selected' : ''}>English</option></select>`, LANGUAGE_ICON_SVG),
+                settingsRow(settingsText('界面语言', 'Interface language'), settingsText('网页与助手界面同步切换', 'Changes the language of the page and the helper'), `<select class="nai-settings-select" data-setting="locale"><option value="zh"${currentLocale === 'zh' ? ' selected' : ''}>中文</option><option value="en"${currentLocale === 'en' ? ' selected' : ''}>English</option></select>`, LANGUAGE_ICON_SVG),
                 settingsRow(settingsText('网页大小', 'Page zoom'), settingsText('拖动缩放网页，默认 100%', 'Drag to zoom · default 100%'), uiScaleRange(uiScalePercent), ZOOM_ICON_SVG),
+                settingsRow(settingsText('字体大小', 'Font size'), settingsText('网页与菜单文字同步缩放，默认 100%', 'Resizes page and menu text together · default 100%'), fontScaleRange(fontScalePercent), FONT_ICON_SVG),
+                settingsRow(settingsText('界面透明度', 'Interface opacity'), settingsText('仅调整助手界面，不影响网页', 'Applies to helper UI only · leaves the page unchanged'), pluginOpacityRange(pluginOpacityPercent), OPACITY_ICON_SVG),
+                settingsRow(settingsText('浮窗动画', 'Popup animations'), settingsText('过渡动画会略微增加性能开销', 'Smoother animations · slightly higher CPU use'), settingsSwitch('float-anim', floatAnimEnabled, settingsText('浮窗动画', 'Popup animations')), MOTION_ICON_SVG),
             ].join('');
             const promptContent = [
                 settingsRow(settingsText('插入后自动格式化', 'Auto-format after insert'), settingsText('插入标签后补逗号、去掉多余空格', 'Adds the missing comma and trims stray spaces'), settingsSwitch('autoformat', autoFormatEnabled, settingsText('插入后自动格式化', 'Auto-format after insert')), AUTO_FORMAT_ICON_SVG),
+                settingsRow(settingsText('标签彩色高亮', 'Colored tag highlight'), settingsText('提示词框里的标签按类型显示不同颜色', 'Colors tags in the prompt box by category'), settingsSwitch('prompt-color', promptColorEnabled, settingsText('标签彩色高亮', 'Colored tag highlight')), COLOR_ICON_SVG),
                 settingsRow(settingsText('清理提示词', 'Clean up the prompt'), settingsText('去掉重复、多余空格和空片段，结尾补逗号；空行原样保留', 'Drops duplicate tags, stray spaces and empty segments, then adds a trailing comma; blank lines stay as they are'), `<button class="nai-settings-action" type="button" data-action="cleanup-prompt">${settingsText('清理', 'Clean')}</button>`, CLEANUP_ICON_SVG),
                 showZhSuggest
                     ? settingsRow(
@@ -5993,13 +6478,13 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     ${keyRow(['Ctrl', '↑', '↓'], settingsText('标签权重 ±0.05', 'Tag weight ±0.05'))}
                     ${keyRow(['Ctrl', '←', '→'], settingsText('左右移动标签', 'Move the tag left or right'))}
                     ${keyRow(['Tab', 'Enter'], settingsText('插入选中的标签', 'Insert the highlighted tag'))}
-                    ${keyRow(['↑', '↓', '←', '→'], settingsText('在建议列表里选择', 'Move through the suggestions'))}
+                    ${keyRow(['↑', '↓', '←', '→'], settingsText('在建议列表里选择', 'Browse suggestions'))}
                     ${keyRow(['Esc'], settingsText('关闭浮层或面板', 'Close the popup or this panel'))}
                     ${keyRow(['Ctrl', settingsText('左键', 'Click')], settingsText('打开 Danbooru 词条', 'Open the tag on Danbooru'))}
                 </div>`;
             body.innerHTML = [
-                settingsSection('', settingsText('通用', 'General'), generalContent),
-                settingsSection('', settingsText('提示词辅助', 'Prompt tools'), promptContent),
+                settingsSection('', '', generalContent),
+                settingsSection('', '', promptContent),
                 settingsSection('shortcuts', settingsText('快捷键', 'Shortcuts'), keysContent, settingsText('6 项', '6 keys')),
                 err,
                 `<div class="nai-settings-foot"><span>${settingsText('修改后立即生效并自动保存', 'Changes apply instantly and are saved automatically')}</span><span>${countLabel} · NovelAI Helper ${versionLabel} · ${buildLabel}</span></div>`,
@@ -6008,15 +6493,8 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         }
         function fitReversePanelToContent() {
             if (!reversePanel || !reversePanel.classList.contains('is-open')) return;
-            const body = reversePanel.querySelector('.nai-settings-body');
-            const head = reversePanel.querySelector('.nai-settings-head');
-            if (!body || !head) return;
-            const needed = head.offsetHeight + body.scrollHeight + 8;
-            const limit = Math.max(REVERSE_MIN_HEIGHT, innerHeight - 16);
-            if (needed > reversePanel.offsetHeight + 2) {
-                reversePanel.style.height = `${Math.round(Math.min(needed, limit))}px`;
-                placeFloatingPanel(reversePanel);
-            }
+            reversePanel.style.height = '';
+            placeFloatingPanel(reversePanel);
         }
         function renderReversePanel() {
             if (!reversePanel) return;
@@ -6109,7 +6587,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                         <div class="nai-history-line"><span class="nai-history-date">${dateText}</span>${ratingLabel ? `<span class="nai-history-rating">${escapeSuggestionHtml(ratingLabel)}</span>` : ''}</div>
                         <div class="nai-history-tags">${escapeSuggestionHtml(tagPreview)}</div>
                     </div>
-                    <button class="nai-history-fav${item.fav ? ' is-fav' : ''}" type="button" data-action="history-fav" title="${escapeSuggestionHtml(settingsText('收藏', 'Favorite'))}">${item.fav ? STAR_SVG : '<svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2zm0 4.2L9.8 9.3l-3.6.5 2.6 2.5-.6 3.6 3.2-1.7 3.2 1.7-.6-3.6 2.6-2.5-3.6-.5L12 6.2z"/></svg>'}</button>
+                    <button class="nai-history-fav${item.fav ? ' is-fav' : ''}" type="button" data-action="history-fav" title="${escapeSuggestionHtml(settingsText('收藏', 'Add to favorites'))}">${item.fav ? STAR_SVG : '<svg viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2zm0 4.2L9.8 9.3l-3.6.5 2.6 2.5-.6 3.6 3.2-1.7 3.2 1.7-.6-3.6 2.6-2.5-3.6-.5L12 6.2z"/></svg>'}</button>
                     <button class="nai-history-del" type="button" data-action="history-del" title="${escapeSuggestionHtml(settingsText('删除', 'Delete'))}">${CROSS_SVG}</button>
                 </div>`;
             }).join('')}</div>`;
@@ -6118,7 +6596,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             const count = loadReverseHistory().length;
             return `<div class="nai-history">
                 <div class="nai-history-tools">
-                    <input type="text" class="nai-history-search" value="${escapeSuggestionHtml(historyQuery)}" placeholder="${escapeSuggestionHtml(settingsText('搜索标签或评级', 'Search tags or rating'))}" aria-label="${escapeSuggestionHtml(settingsText('搜索标签或评级', 'Search tags or rating'))}">
+                    <input type="text" class="nai-history-search" value="${escapeSuggestionHtml(historyQuery)}" placeholder="${escapeSuggestionHtml(settingsText('搜索标签或评级', 'Search tags or ratings'))}" aria-label="${escapeSuggestionHtml(settingsText('搜索标签或评级', 'Search tags or ratings'))}">
                     <button class="nai-history-favfilter${historyFavOnly ? ' is-active' : ''}" type="button" data-action="history-favfilter" title="${escapeSuggestionHtml(settingsText('只看收藏', 'Favorites only'))}">${STAR_SVG}</button>
                 </div>
                 ${historyListHtml()}
@@ -6147,8 +6625,13 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             currentLocale = locale === 'en' ? 'en' : 'zh';
             isChineseLocale = currentLocale === 'zh';
             zhSuggestEnabled = zhSuggestUserPref === null ? isChineseLocale : zhSuggestUserPref;
-            try { GM_setValue(LOCALE_KEY, currentLocale); } catch (_) { }
+            writeStoredLocale(currentLocale);
+            try {
+                document.documentElement.dataset.naiLocale = currentLocale;
+                document.dispatchEvent(new CustomEvent('nai-ui-language-change', { detail: { locale: currentLocale } }));
+            } catch (_) { }
             naiZhSetEnabled(isChineseLocale, { silent: true });
+            hidePopup();
             renderSettingsPanel();
             renderReversePanel();
             refreshPopupAfterFavoriteChange();
@@ -6156,11 +6639,13 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             try { refreshTranslationView(); } catch (_) { }
             try {
                 updateHeaderMenuIcon();
-                for (const [fab, feature] of [[settingsFab, 'settings'], [reverseFab, 'reverse']]) {
+                for (const [fab, feature] of [[settingsFab, 'settings'], [reverseFab, 'reverse'], [historyFab, 'history']]) {
                     if (!fab) continue;
                     const text = feature === 'reverse'
                         ? (isChineseLocale ? '图片反推标签' : 'Reverse image tags')
-                        : (isChineseLocale ? '设置' : 'Settings');
+                        : feature === 'history'
+                            ? (isChineseLocale ? '历史管理' : 'History manager')
+                            : (isChineseLocale ? '设置' : 'Settings');
                     fab.setAttribute('aria-label', text);
                     fab.title = text;
                 }
@@ -6189,22 +6674,51 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 return;
             }
             const range = event.target.closest('input[type="range"][data-setting="ui-scale"]');
-            if (!range) return;
-            const raw = Number(range.value);
-            if (!Number.isFinite(raw)) return;
-            const percent = Math.max(UI_SCALE_MIN, Math.min(UI_SCALE_MAX, raw));
-            uiScale = Math.round(percent) / 100;
-            const fill = Math.round(((percent - UI_SCALE_MIN) / (UI_SCALE_MAX - UI_SCALE_MIN)) * 100);
-            const track = range.closest('.nai-range');
-            if (track) track.style.setProperty('--nai-range-fill', `${fill}%`);
-            const valueLabel = settingsPanel && settingsPanel.querySelector('[data-role="ui-scale-value"]');
-            if (valueLabel) valueLabel.textContent = `${Math.round(percent)}%`;
-            try { GM_setValue(UI_SCALE_KEY, uiScale); } catch (_) { }
-            applyPageZoom();
+            if (range) {
+                const raw = Number(range.value);
+                if (!Number.isFinite(raw)) return;
+                const percent = Math.max(UI_SCALE_MIN, Math.min(UI_SCALE_MAX, raw));
+                uiScale = Math.round(percent) / 100;
+                const fill = Math.round(((percent - UI_SCALE_MIN) / (UI_SCALE_MAX - UI_SCALE_MIN)) * 100);
+                const track = range.closest('.nai-range');
+                if (track) track.style.setProperty('--nai-range-fill', `${fill}%`);
+                const valueLabel = settingsPanel && settingsPanel.querySelector('[data-role="ui-scale-value"]');
+                if (valueLabel) valueLabel.textContent = `${Math.round(percent)}%`;
+                try { GM_setValue(UI_SCALE_KEY, uiScale); } catch (_) { }
+                applyPageZoom();
+                return;
+            }
+            const opacityRange = event.target.closest('input[type="range"][data-setting="ui-opacity"]');
+            if (opacityRange) {
+                const percent = setPluginOpacity(opacityRange.value);
+                const fill = Math.round(((percent - UI_OPACITY_MIN) / (UI_OPACITY_MAX - UI_OPACITY_MIN)) * 100);
+                const track = opacityRange.closest('.nai-range');
+                if (track) track.style.setProperty('--nai-range-fill', `${fill}%`);
+                const valueLabel = settingsPanel && settingsPanel.querySelector('[data-role="ui-opacity-value"]');
+                if (valueLabel) valueLabel.textContent = `${percent}%`;
+                return;
+            }
+            const fontRange = event.target.closest('input[type="range"][data-setting="font-scale"]');
+            if (!fontRange) return;
+            const rawFont = Number(fontRange.value);
+            if (!Number.isFinite(rawFont)) return;
+            const fontPercent = Math.max(FONT_SCALE_MIN, Math.min(FONT_SCALE_MAX, rawFont));
+            fontScale = Math.round(fontPercent) / 100;
+            const fontFill = Math.round(((fontPercent - FONT_SCALE_MIN) / (FONT_SCALE_MAX - FONT_SCALE_MIN)) * 100);
+            const fontTrack = fontRange.closest('.nai-range');
+            if (fontTrack) fontTrack.style.setProperty('--nai-range-fill', `${fontFill}%`);
+            const fontValueLabel = settingsPanel && settingsPanel.querySelector('[data-role="font-scale-value"]');
+            if (fontValueLabel) fontValueLabel.textContent = `${Math.round(fontPercent)}%`;
+            try { GM_setValue(FONT_SCALE_KEY, fontScale); } catch (_) { }
+            applyMenuFontUnit();
+            applyPageFontScale();
         }
         function closeSettingsPanel() {
             if (!settingsPanel) return;
+            const wasOpen = settingsPanel.classList.contains('is-open');
+            cancelFloatAnim(settingsPanel);
             settingsPanel.classList.remove('is-open');
+            if (wasOpen) beginFloatClose(settingsPanel, () => settingsPanel.classList.remove('is-closing'), headerMenuOrigin());
             panelBallDock.settings = null;
             if (activeFeature === 'settings') activeFeature = null;
             menuExpanded = false;
@@ -6231,7 +6745,9 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 if (REVERSE_TABS.indexOf(tab.dataset.tab) < 0) return;
                 reverseTab = tab.dataset.tab;
                 historySearchFocused = false;
+                activeFeature = reverseTab === 'history' ? 'history' : 'reverse';
                 renderReversePanel();
+                syncHeaderMenuActive();
                 return;
             }
             const historyItem = event.target.closest('.nai-history-item');
@@ -6257,6 +6773,12 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     zhSuggestEnabled = !zhSuggestEnabled;
                     zhSuggestUserPref = zhSuggestEnabled;
                     try { GM_setValue(ZH_SUGGEST_KEY, zhSuggestEnabled); } catch (_) { }
+                } else if (key === 'prompt-color') {
+                    promptColorEnabled = !promptColorEnabled;
+                    try { GM_setValue(PROMPT_COLOR_KEY, promptColorEnabled); } catch (_) { }
+                    try { globalThis.__NAI_REFRESH_PROMPT_COLORS__?.(); } catch (_) { }
+                } else if (key === 'float-anim') {
+                    setFloatAnimEnabled(!floatAnimEnabled);
                 } else return;
                 renderSettingsPanel();
                 return;
@@ -6329,7 +6851,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             settingsPanel = document.createElement('div');
             settingsPanel.className = 'nai-settings-panel';
             settingsPanel.setAttribute('data-nai-zh-skip', '');
-            settingsPanel.innerHTML = `<div class="nai-settings-head"><span class="nai-settings-title">${settingsText('设置', 'Settings')}</span><button class="nai-settings-close" type="button" aria-label="${settingsText('关闭', 'Close')}">×</button></div><div class="nai-settings-body"></div>${RESIZE_ZONE_HTML}`;
+            settingsPanel.innerHTML = `<div class="nai-settings-head"><span class="nai-settings-title">${settingsText('设置', 'Settings')}</span><button class="nai-settings-close" type="button" aria-label="${settingsText('关闭', 'Close')}">×</button></div><div class="nai-settings-body"></div>`;
             document.body.appendChild(settingsPanel);
             attachPanelDrag(settingsPanel);
             try { applyNovelAiPopupTheme(settingsPanel); } catch (_) { }
@@ -6364,13 +6886,6 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 if (settingsFab && settingsFab.contains(target)) return;
                 closeSettingsPanel();
             }, true);
-            const saveSettingsPanelState = () => {
-                try {
-                    const rect = settingsPanel.getBoundingClientRect();
-                    GM_setValue(SETTINGS_PANEL_KEY, { width: Math.round(rect.width), height: Math.round(rect.height) });
-                } catch (_) { }
-            };
-            attachResizeZones(settingsPanel, REVERSE_MIN_WIDTH, REVERSE_MIN_HEIGHT, () => { followPanelResizeWithBall(settingsPanel); pushHeaderMenuOutOfPanel(settingsPanel); }, saveSettingsPanelState);
             renderSettingsPanel();
             return settingsPanel;
         }
@@ -6379,7 +6894,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             reversePanel = document.createElement('div');
             reversePanel.className = 'nai-settings-panel nai-reverse-panel';
             reversePanel.setAttribute('data-nai-zh-skip', '');
-            reversePanel.innerHTML = `<div class="nai-settings-head"><span class="nai-settings-title">${settingsText('图片反推标签', 'Reverse image tags')}</span><button class="nai-settings-close" type="button" aria-label="${settingsText('关闭', 'Close')}">×</button></div><div class="nai-settings-body"></div>${RESIZE_ZONE_HTML}`;
+            reversePanel.innerHTML = `<div class="nai-settings-head"><span class="nai-settings-title">${settingsText('图片反推标签', 'Reverse image tags')}</span><button class="nai-settings-close" type="button" aria-label="${settingsText('关闭', 'Close')}">×</button></div><div class="nai-settings-body"></div>`;
             document.body.appendChild(reversePanel);
             attachPanelDrag(reversePanel);
             try { applyNovelAiPopupTheme(reversePanel); } catch (_) { }
@@ -6414,51 +6929,78 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 if (headerMenuButton && headerMenuButton.contains(target)) return;
                 closeReversePanel();
             }, true);
-            const saveReversePanelState = () => {
-                try {
-                    const rect = reversePanel.getBoundingClientRect();
-                    const state = GM_getValue(REVERSE_PANEL_KEY, null) || {};
-                    GM_setValue(REVERSE_PANEL_KEY, { ...state, width: Math.round(rect.width), height: Math.round(rect.height) });
-                } catch (_) { }
-            };
-            attachResizeZones(reversePanel, REVERSE_MIN_WIDTH, REVERSE_MIN_HEIGHT, () => { followPanelResizeWithBall(reversePanel); pushHeaderMenuOutOfPanel(reversePanel); }, saveReversePanelState);
             renderReversePanel();
             return reversePanel;
         }
         function closeReversePanel() {
             if (!reversePanel) return;
+            const wasOpen = reversePanel.classList.contains('is-open');
+            cancelFloatAnim(reversePanel);
             reversePanel.classList.remove('is-open');
+            if (wasOpen) beginFloatClose(reversePanel, () => reversePanel.classList.remove('is-closing'), headerMenuOrigin());
             panelBallDock.reverse = null;
             if (activeFeature === 'reverse') activeFeature = null;
             menuExpanded = false;
             syncHeaderMenuActive();
         }
-        function toggleReversePanel() {
+        function openReversePanel(tab) {
             const panel = getReversePanel();
             if (panel.classList.contains('is-open')) {
-                closeReversePanel();
+                if (reverseTab === tab) {
+                    closeReversePanel();
+                    return;
+                }
+                reverseTab = tab;
+                activeFeature = 'reverse';
+                renderReversePanel();
+                fitReversePanelToContent();
+                syncHeaderMenuActive();
                 return;
             }
+            reverseTab = tab;
             panel.style.setProperty('--nai-pn', String(settingsPanelScale()));
             try { applyNovelAiPopupTheme(panel); } catch (_) { }
             try { applyFabAccent(true); } catch (_) { }
             try { hidePopup(); } catch (_) { }
-            headerMenuDockMemory = null;
             closeSettingsPanel();
+            try { if (historyManagerOpen()) historyManager().close(); } catch (_) { }
             activeFeature = 'reverse';
             menuExpanded = false;
             renderReversePanel();
-            let state = null;
-            try { state = GM_getValue(REVERSE_PANEL_KEY, null); } catch (_) { }
-            if (state && Number.isFinite(state.width) && Number.isFinite(state.height)) {
-                panel.style.maxWidth = 'none';
-                panel.style.maxHeight = 'none';
-                panel.style.width = `${Math.round(Math.max(REVERSE_MIN_WIDTH, Math.min(state.width, innerWidth - 16)))}px`;
-                panel.style.height = `${Math.round(Math.max(REVERSE_MIN_HEIGHT, Math.min(state.height, innerHeight - 16)))}px`;
-            }
+            cancelFloatAnim(panel);
             panel.classList.add('is-open');
+            beginFloatOpen(panel, headerMenuOrigin());
             fitReversePanelToContent();
             placeFloatingPanel(panel);
+            syncHeaderMenuActive();
+        }
+        function toggleReversePanel() { openReversePanel('reverse'); }
+        function historyManager() {
+            const manager = globalThis.__NAI_HISTORY_MANAGER__;
+            return manager && typeof manager.toggle === 'function' ? manager : null;
+        }
+        function historyManagerOpen() {
+            const manager = globalThis.__NAI_HISTORY_MANAGER__;
+            return !!(manager && typeof manager.isOpen === 'function' && manager.isOpen());
+        }
+        function toggleHistoryPanel() {
+            const manager = historyManager();
+            if (!manager) return;
+            const viewer = globalThis.__NAI_SESSION_VIEWER__;
+            if (viewer && typeof viewer.isOpen === 'function' && viewer.isOpen()) {
+                try { viewer.close(); } catch (_) { }
+                return;
+            }
+            const wasOpen = historyManagerOpen();
+            if (!wasOpen) {
+                closeSettingsPanel();
+                closeReversePanel();
+                try { hidePopup(); } catch (_) { }
+                menuExpanded = false;
+                try { applyFabAccent(true); } catch (_) { }
+            }
+            manager.toggle(headerMenuOrigin());
+            activeFeature = historyManagerOpen() ? 'history' : null;
             syncHeaderMenuActive();
         }
         function placeFeatureFabs() {
@@ -6466,9 +7008,9 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             const size = headerMenuSize();
             const anchor = headerMenuAnchorRect();
             if (!anchor) return;
-            const fabs = [settingsFab, reverseFab].filter(Boolean);
+            const fabs = [settingsFab, reverseFab, historyFab].filter(Boolean);
             if (!fabs.length) return;
-            const gap = 9;
+            const gap = Math.max(8, Math.round(size * 0.24));
             const total = fabs.length * size + (fabs.length - 1) * gap;
             let startY = anchor.bottom + gap;
             if (startY + total > innerHeight - 8) startY = anchor.top - gap - total;
@@ -6484,7 +7026,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         }
         function syncFeatureFabs() {
             const show = !activeFeature && menuExpanded;
-            for (const fab of [settingsFab, reverseFab]) {
+            for (const fab of [settingsFab, reverseFab, historyFab]) {
                 if (!fab) continue;
                 fab.classList.toggle('is-visible', show);
                 fab.setAttribute('aria-expanded', show ? 'true' : 'false');
@@ -6505,7 +7047,9 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             }
             const label = feature === 'reverse'
                 ? (currentLocale === 'zh' ? '图片反推标签' : 'Reverse image tags')
-                : (currentLocale === 'zh' ? '设置' : 'Settings');
+                : feature === 'history'
+                    ? (currentLocale === 'zh' ? '历史管理' : 'History manager')
+                    : (currentLocale === 'zh' ? '设置' : 'Settings');
             fab.setAttribute('aria-label', label);
             fab.title = label;
             if (!fab.isConnected && document.body) document.body.appendChild(fab);
@@ -6536,6 +7080,19 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             syncFeatureFabs();
             return reverseFab;
         }
+        function ensureHistoryFab() {
+            if (historyFab && historyFab.isConnected) return historyFab;
+            updateHeaderMenuGeometry();
+            historyFab = createFeatureFab('nai-history-fab', HISTORY_SVG, 'history');
+            historyFab.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                menuExpanded = false;
+                toggleHistoryPanel();
+            });
+            syncFeatureFabs();
+            return historyFab;
+        }
         function toggleTagSettingsPanel() {
             const panel = getSettingsPanel();
             if (panel.classList.contains('is-open')) {
@@ -6543,6 +7100,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 return;
             }
             closeReversePanel();
+            try { if (historyManagerOpen()) historyManager().close(); } catch (_) { }
             activeFeature = 'settings';
             menuExpanded = false;
             panel.style.setProperty('--nai-pn', String(settingsPanelScale()));
@@ -6550,15 +7108,9 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             try { applyFabAccent(true); } catch (_) { }
             try { hidePopup(); } catch (_) { }
             renderSettingsPanel();
-            let settingsState = null;
-            try { settingsState = GM_getValue(SETTINGS_PANEL_KEY, null); } catch (_) { }
-            if (settingsState && Number.isFinite(settingsState.width) && Number.isFinite(settingsState.height)) {
-                panel.style.maxWidth = 'none';
-                panel.style.maxHeight = 'none';
-                panel.style.width = `${Math.round(Math.max(REVERSE_MIN_WIDTH, Math.min(settingsState.width, innerWidth - 16)))}px`;
-                panel.style.height = `${Math.round(Math.max(REVERSE_MIN_HEIGHT, Math.min(settingsState.height, innerHeight - 16)))}px`;
-            }
+            cancelFloatAnim(panel);
             panel.classList.add('is-open');
+            beginFloatOpen(panel, headerMenuOrigin());
             placeFloatingPanel(panel);
             syncHeaderMenuActive();
         }
@@ -6568,18 +7120,20 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         const HEADER_MENU_MARGIN = 10;
         const FAB_ACCENT_VARS = ['--theme-color', '--theme-accent', '--color-primary', '--primary-color', '--accent-color', '--accent', '--primary', '--brand-color', '--nai-popup-accent'];
         let headerMenuButton = null;
+        let firstRunTipEl = null;
         let headerMenuDrag = null;
         let headerMenuSuppressClick = false;
         let headerMenuTimer = 0;
         let headerMenuPos = null;
-        let headerMenuDockMemory = null;
         let headerMenuDiameter = 0;
         let headerMenuAccentKey = '';
         let headerMenuAccentAt = 0;
         let panelDrag = null;
         let panelDragSuppress = false;
-        const panelOffsets = { settings: null, reverse: null };
-        const panelBallDock = { settings: null, reverse: null };
+        let panelDockGuard = false;
+        let historyPanel = null;
+        let viewerPanel = null;
+        const panelBallDock = { settings: null, reverse: null, history: null, viewer: null };
 
         function clampHeaderMenu(value, min, max) {
             if (max < min) return min;
@@ -6587,8 +7141,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         }
 
         function headerMenuSizeTarget() {
-            const vmin = Math.min(innerWidth, innerHeight);
-            return Math.round(clampHeaderMenu(vmin * 0.0125 + 24, 32, 40));
+            return Math.round(clampHeaderMenu(38 * settingsPanelScale(), 34, 56));
         }
 
         function headerMenuSize() {
@@ -6596,12 +7149,20 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             return headerMenuDiameter;
         }
 
-        function updateHeaderMenuGeometry() {
-            headerMenuDiameter = headerMenuSizeTarget();
+        function updateHeaderMenuGeometry(recenter = false) {
+            const prev = headerMenuDiameter;
+            const next = headerMenuSizeTarget();
+            headerMenuDiameter = next;
             const button = headerMenuButton;
-            if (!button) return headerMenuDiameter;
-            button.style.setProperty('--nai-fab-size', `${headerMenuDiameter}px`);
-            return headerMenuDiameter;
+            if (!button) return next;
+            button.style.setProperty('--nai-fab-size', `${next}px`);
+            if (recenter && headerMenuPos && next !== prev) {
+                const x = headerMenuPos.x + (prev - next) / 2;
+                const y = headerMenuPos.y + (prev - next) / 2;
+                placeHeaderMenu(x, y, headerMenuPos.edge, false);
+                snapHeaderMenuIfClipped();
+            }
+            return next;
         }
 
         function normalizeAccentColor(value) {
@@ -6648,7 +7209,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             };
         }
 
-        function detectFabAccent() {
+        function detectPageFabAccent() {
             const primary = findComputedColor(['.image-gen-generate-button'], 'backgroundColor');
             if (primary && primary.a > 0.5) {
                 const accent = makeFabAccent(primary.r, primary.g, primary.b);
@@ -6669,7 +7230,10 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 const accent = normalizeAccentColor(getComputedStyle(el).color);
                 if (accent) return accent;
             }
-            return makeFabAccent(227, 204, 120);
+            return null;
+        }
+        function detectFabAccent() {
+            return detectPageFabAccent() || makeFabAccent(227, 204, 120);
         }
 
         function applyFabAccent(force) {
@@ -6717,7 +7281,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             let state = null;
             try { state = GM_getValue(HEADER_MENU_POS_KEY, null); } catch (_) { }
             const size = headerMenuSizeTarget();
-            const validEdge = state && ['left', 'right', 'top', 'bottom'].includes(state.edge);
+            const validEdge = state && ['left', 'right'].includes(state.edge);
             if (state && validEdge && Number.isFinite(state.x) && Number.isFinite(state.y)) {
                 return { x: state.x, y: state.y, edge: state.edge };
             }
@@ -6753,29 +7317,25 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 button.style.top = `${ny}px`;
             }
             placeReverseFab();
-            placeFloatingPanels();
+            positionFirstRunTip();
+            if (!panelDockGuard) placeFloatingPanels();
         }
 
         function placeHeaderMenu(x, y, edge, animate) {
             const size = headerMenuSize();
             const half = size / 2;
+            const maxY = Math.max(0, innerHeight - size);
             let nx = x;
             let ny = y;
             if (edge === 'left') {
                 nx = -half;
-                ny = clampHeaderMenu(y, half, Math.max(half, innerHeight - size + half));
+                ny = clampHeaderMenu(y, 0, maxY);
             } else if (edge === 'right') {
                 nx = innerWidth - half;
-                ny = clampHeaderMenu(y, half, Math.max(half, innerHeight - size + half));
-            } else if (edge === 'top') {
-                nx = clampHeaderMenu(x, half, Math.max(half, innerWidth - size + half));
-                ny = -half;
-            } else if (edge === 'bottom') {
-                nx = clampHeaderMenu(x, half, Math.max(half, innerWidth - size + half));
-                ny = innerHeight - half;
+                ny = clampHeaderMenu(y, 0, maxY);
             } else {
                 nx = clampHeaderMenu(x, -half, Math.max(-half, innerWidth - size + half));
-                ny = clampHeaderMenu(y, -half, Math.max(-half, innerHeight - size + half));
+                ny = clampHeaderMenu(y, 0, maxY);
             }
             headerMenuPos = { x: nx, y: ny, edge: edge || null };
             if (headerMenuButton) {
@@ -6793,9 +7353,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
 
         function edgeFromOverflow(x, y, size) {
             if (x < 0) return 'left';
-            if (y < 0) return 'top';
             if (x + size > innerWidth) return 'right';
-            if (y + size > innerHeight) return 'bottom';
             return null;
         }
 
@@ -6804,44 +7362,8 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             const size = headerMenuSize();
             const edge = edgeFromOverflow(headerMenuPos.x, headerMenuPos.y, size);
             if (!edge) return;
-            headerMenuDockMemory = null;
             placeHeaderMenu(headerMenuPos.x, headerMenuPos.y, edge, false);
             saveHeaderMenuPos();
-        }
-
-        function dockHeaderMenu(edge, animate) {
-            if (!edge) return;
-            const current = headerMenuPos || readHeaderMenuPos();
-            placeHeaderMenu(current.x, current.y, edge, animate);
-            saveHeaderMenuPos();
-        }
-
-        function revealHeaderMenu(animate, cursor) {
-            if (!headerMenuPos || !headerMenuPos.edge) return false;
-            const edge = headerMenuPos.edge;
-            const size = headerMenuSize();
-            const gap = 8;
-            const maxX = Math.max(HEADER_MENU_MARGIN, innerWidth - size - HEADER_MENU_MARGIN);
-            const maxY = Math.max(HEADER_MENU_MARGIN, innerHeight - size - HEADER_MENU_MARGIN);
-            const cx = cursor && Number.isFinite(cursor.x) ? cursor.x : null;
-            const cy = cursor && Number.isFinite(cursor.y) ? cursor.y : null;
-            let x = headerMenuPos.x;
-            let y = headerMenuPos.y;
-            if (edge === 'left') {
-                x = cx === null ? HEADER_MENU_MARGIN : clampHeaderMenu(cx + gap, HEADER_MENU_MARGIN, maxX);
-                y = clampHeaderMenu(y, HEADER_MENU_MARGIN, maxY);
-            } else if (edge === 'right') {
-                x = cx === null ? maxX : clampHeaderMenu(cx - size - gap, HEADER_MENU_MARGIN, maxX);
-                y = clampHeaderMenu(y, HEADER_MENU_MARGIN, maxY);
-            } else if (edge === 'top') {
-                y = cy === null ? HEADER_MENU_MARGIN : clampHeaderMenu(cy + gap, HEADER_MENU_MARGIN, maxY);
-                x = clampHeaderMenu(x, HEADER_MENU_MARGIN, maxX);
-            } else {
-                y = cy === null ? maxY : clampHeaderMenu(cy - size - gap, HEADER_MENU_MARGIN, maxY);
-                x = clampHeaderMenu(x, HEADER_MENU_MARGIN, maxX);
-            }
-            placeHeaderMenu(x, y, null, animate);
-            return true;
         }
 
         function headerMenuAnchorRect() {
@@ -6852,114 +7374,121 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         }
 
         function panelDragKey(panel) {
-            return panel === settingsPanel ? 'settings' : 'reverse';
+            if (panel === settingsPanel) return 'settings';
+            if (panel === historyPanel) return 'history';
+            if (panel === viewerPanel) return 'viewer';
+            return 'reverse';
         }
-        let panelPushGuard = false;
-        function pushHeaderMenuOutOfPanel(panel) {
-            if (panelPushGuard || headerMenuDrag || panelDrag || headerMenuSuppressClick) return;
-            if (!panel || !panel.classList.contains('is-open')) return;
-            if (!headerMenuButton || !headerMenuPos) return;
-            const rect = panel.getBoundingClientRect();
-            if (!rect.width || !rect.height) return;
-            const size = headerMenuSize();
-            const half = size / 2;
-            const gap = 6;
-            const x = headerMenuPos.x;
-            const y = headerMenuPos.y;
-            const overlaps = (bx, by) => bx < rect.right + gap && bx + size > rect.left - gap
-                && by < rect.bottom + gap && by + size > rect.top - gap;
-            if (!overlaps(x, y)) return;
-            const cx = x + half;
-            const cy = y + half;
-            const candidates = [
-                { x: rect.left - size - gap, y, side: 'left', d: Math.abs(cx - (rect.left - half - gap)) },
-                { x: rect.right + gap, y, side: 'right', d: Math.abs(cx - (rect.right + half + gap)) },
-                { x, y: rect.top - size - gap, side: 'top', d: Math.abs(cy - (rect.top - half - gap)) },
-                { x, y: rect.bottom + gap, side: 'bottom', d: Math.abs(cy - (rect.bottom + half + gap)) },
-            ].sort((a, b) => a.d - b.d);
-            let target = null;
-            for (const item of candidates) {
-                const nx = clampHeaderMenu(item.x, -half, Math.max(-half, innerWidth - size + half));
-                const ny = clampHeaderMenu(item.y, -half, Math.max(-half, innerHeight - size + half));
-                if (!overlaps(nx, ny)) { target = { x: nx, y: ny, side: item.side }; break; }
-            }
-            if (!target) return;
+        function panelIsOpen(panel) {
+            return Boolean(panel && (panel.classList.contains('is-open') || panel.classList.contains('nsm-open')));
+        }
+        const PANEL_EDGE_GAP = 10;
+        const PANEL_VIEWPORT_MARGIN = 8;
+
+        function panelDockSide(panel, width) {
             const key = panelDragKey(panel);
-            panelOffsets[key] = { x: rect.left - target.x, y: rect.top - target.y };
-            panelBallDock[key] = {
-                side: target.side,
-                axis: (target.side === 'left' || target.side === 'right') ? (target.y - rect.top) : (target.x - rect.left),
-            };
-            panelPushGuard = true;
-            try { placeHeaderMenu(target.x, target.y, null, false); } finally { panelPushGuard = false; }
-        }
-        function followPanelResizeWithBall(panel) {
-            if (panelPushGuard || headerMenuDrag || panelDrag) return;
-            if (!panel || !panel.classList.contains('is-open')) return;
-            if (!headerMenuButton || !headerMenuPos) return;
-            const key = panelDragKey(panel);
-            const dock = panelBallDock[key];
-            if (!dock) return;
-            const rect = panel.getBoundingClientRect();
-            if (!rect.width || !rect.height) return;
+            if (panelBallDock[key] && panelBallDock[key].side) return panelBallDock[key].side;
             const size = headerMenuSize();
-            const half = size / 2;
-            const gap = 6;
-            let x = headerMenuPos.x;
-            let y = headerMenuPos.y;
-            if (dock.side === 'left') { x = rect.left - size - gap; y = rect.top + dock.axis; }
-            else if (dock.side === 'right') { x = rect.right + gap; y = rect.top + dock.axis; }
-            else if (dock.side === 'top') { y = rect.top - size - gap; x = rect.left + dock.axis; }
-            else if (dock.side === 'bottom') { y = rect.bottom + gap; x = rect.left + dock.axis; }
-            else return;
-            x = clampHeaderMenu(x, -half, Math.max(-half, innerWidth - size + half));
-            y = clampHeaderMenu(y, -half, Math.max(-half, innerHeight - size + half));
-            if (x === headerMenuPos.x && y === headerMenuPos.y) return;
-            panelOffsets[key] = { x: rect.left - x, y: rect.top - y };
-            panelPushGuard = true;
-            try { placeHeaderMenu(x, y, null, false); } finally { panelPushGuard = false; }
+            const anchor = headerMenuAnchorRect();
+            const x = anchor ? anchor.left : innerWidth - size - HEADER_MENU_MARGIN;
+            return x - PANEL_VIEWPORT_MARGIN - PANEL_EDGE_GAP >= width ? 'left' : 'right';
         }
+
+        function panelSideBounds(side, width, height) {
+            const size = headerMenuSize();
+            const margin = PANEL_VIEWPORT_MARGIN;
+            const gap = PANEL_EDGE_GAP;
+            const minLeft = side === 'right' ? margin + size + gap : margin;
+            const maxLeft = Math.max(minLeft, innerWidth - width - margin - (side === 'left' ? size + gap : 0));
+            const maxTop = Math.max(margin, innerHeight - height - margin);
+            return { margin, gap, size, minLeft, maxLeft, maxTop };
+        }
+
+        function dockBallToPanelCorner(panel, left, top, side) {
+            if (!headerMenuButton) return;
+            const { gap, size } = panelSideBounds(side, panel.offsetWidth, panel.offsetHeight);
+            const x = side === 'left' ? left + panel.offsetWidth + gap : left - size - gap;
+            panelDockGuard = true;
+            try { placeHeaderMenu(x, top, null, false); } finally { panelDockGuard = false; }
+        }
+
         function placeFloatingPanel(panel) {
-            if (!panel || !panel.classList.contains('is-open') || panelDragSuppress) return;
+            if (!panelIsOpen(panel) || panelDragSuppress || panel.classList.contains('is-max')) return;
             panel.style.setProperty('--nai-pn', String(settingsPanelScale()));
             const width = panel.offsetWidth;
             const height = panel.offsetHeight;
-            const margin = 8;
-            const gap = 10;
-            const maxLeft = Math.max(margin, innerWidth - width - margin);
-            const maxTop = Math.max(margin, innerHeight - height - margin);
+            const key = panelDragKey(panel);
+            const side = panelDockSide(panel, width);
+            const bounds = panelSideBounds(side, width, height);
             const anchor = headerMenuAnchorRect();
-            let left = maxLeft;
-            let top = margin;
-            if (anchor) {
-                const offset = panelOffsets[panelDragKey(panel)];
-                if (offset) {
-                    left = anchor.left + offset.x;
-                    top = anchor.top + offset.y;
-                } else {
-                    const spaceRight = innerWidth - anchor.right;
-                    const spaceLeft = anchor.left;
-                    left = spaceRight >= spaceLeft ? anchor.right + gap : anchor.left - width - gap;
-                    top = anchor.top - margin;
-                }
-            }
-            panel.style.left = `${Math.round(clampHeaderMenu(left, margin, maxLeft))}px`;
-            panel.style.top = `${Math.round(clampHeaderMenu(top, margin, maxTop))}px`;
-            pushHeaderMenuOutOfPanel(panel);
+            let left = side === 'left'
+                ? (anchor ? anchor.left - PANEL_EDGE_GAP - width : bounds.minLeft)
+                : (anchor ? anchor.left + headerMenuSize() + PANEL_EDGE_GAP : bounds.minLeft);
+            left = clampHeaderMenu(left, bounds.minLeft, bounds.maxLeft);
+            const top = clampHeaderMenu(anchor ? anchor.top : bounds.margin, bounds.margin, bounds.maxTop);
+            panel.style.left = `${Math.round(left)}px`;
+            panel.style.top = `${Math.round(top)}px`;
+            panelBallDock[key] = { side };
         }
         function attachPanelDrag(panel) {
-            const head = panel.querySelector('.nai-settings-head');
+            const head = panel.querySelector('.nai-settings-head, .nsv-head')
+                || (panel.shadowRoot && panel.shadowRoot.querySelector('.nai-settings-head, .nsv-head'));
             if (!head) return;
-            head.addEventListener('pointerdown', (event) => {
-                if (event.button !== 0 || !panel.classList.contains('is-open')) return;
-                if (event.target.closest('.nai-settings-close')) return;
-                const rect = panel.getBoundingClientRect();
+            const onMove = (event) => {
+                const drag = panelDrag;
+                if (!drag || drag.panel !== panel) return;
+                if (drag.pointerId === null) drag.pointerId = event.pointerId;
+                if (event.pointerId !== drag.pointerId) return;
+                if (drag.pointerId !== undefined && !drag.captured) {
+                    drag.captured = true;
+                    try { head.setPointerCapture(event.pointerId); } catch (_) { }
+                }
+                if (!drag.moved) {
+                    if (Math.abs(event.clientX - drag.startX) < 4 && Math.abs(event.clientY - drag.startY) < 4) return;
+                    drag.moved = true;
+                }
+                const width = panel.offsetWidth;
+                const height = panel.offsetHeight;
+                const key = panelDragKey(panel);
+                const side = (panelBallDock[key] && panelBallDock[key].side) || 'left';
+                const bounds = panelSideBounds(side, width, height);
+                const left = clampHeaderMenu(event.clientX - drag.dx, bounds.minLeft, bounds.maxLeft);
+                const top = clampHeaderMenu(event.clientY - drag.dy, bounds.margin, bounds.maxTop);
+                panel.style.left = `${Math.round(left)}px`;
+                panel.style.top = `${Math.round(top)}px`;
+                dockBallToPanelCorner(panel, left, top, side);
+            };
+            const endDrag = (event) => {
+                const drag = panelDrag;
+                if (!drag || drag.panel !== panel) return;
+                if (event && drag.pointerId !== null && event.pointerId !== drag.pointerId) return;
+                panelDrag = null;
+                panelDragSuppress = false;
+                head.classList.remove('is-dragging');
+                try { if (drag.captured) head.releasePointerCapture(drag.pointerId); } catch (_) { }
+                removeEventListener('pointermove', onMove);
+                removeEventListener('pointerup', endDrag);
+                removeEventListener('pointercancel', endDrag);
+                if (drag.moved) saveHeaderMenuPos();
+            };
+            const startDrag = (event) => {
+                if (event.button !== 0 || !panelIsOpen(panel) || panel.classList.contains('is-max')) return;
+                if (panelDrag && panelDrag.panel === panel) return;
+                if (event.target.closest('.nai-settings-close, .nsv-btn')) return;
+                let rect = panel.getBoundingClientRect();
+                if (panel.classList.contains('is-center') || panel.style.transform) {
+                    panel.classList.remove('is-center');
+                    panel.style.left = `${Math.round(rect.left)}px`;
+                    panel.style.top = `${Math.round(rect.top)}px`;
+                    panel.style.transform = 'none';
+                    rect = panel.getBoundingClientRect();
+                }
                 const anchor = headerMenuAnchorRect();
                 const key = panelDragKey(panel);
-                panelOffsets[key] = anchor ? { x: rect.left - anchor.left, y: rect.top - anchor.top } : { x: 0, y: 0 };
+                panelBallDock[key] = { side: anchor && anchor.left >= rect.right ? 'left' : 'right' };
                 panelDrag = {
                     panel,
-                    pointerId: event.pointerId,
+                    pointerId: Number.isFinite(event.pointerId) ? event.pointerId : null,
                     dx: event.clientX - rect.left,
                     dy: event.clientY - rect.top,
                     startX: event.clientX,
@@ -6968,54 +7497,48 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 };
                 panelDragSuppress = true;
                 head.classList.add('is-dragging');
-                try { head.setPointerCapture(event.pointerId); } catch (_) { }
-            });
-            head.addEventListener('pointermove', (event) => {
-                const drag = panelDrag;
-                if (!drag || drag.panel !== panel || event.pointerId !== drag.pointerId) return;
-                if (!drag.moved) {
-                    if (Math.abs(event.clientX - drag.startX) < 4 && Math.abs(event.clientY - drag.startY) < 4) return;
-                    drag.moved = true;
-                }
-                const width = panel.offsetWidth;
-                const height = panel.offsetHeight;
-                const margin = 8;
-                const maxLeft = Math.max(margin, innerWidth - width - margin);
-                const maxTop = Math.max(margin, innerHeight - height - margin);
-                const key = panelDragKey(panel);
-                const offset = panelOffsets[key] || { x: 0, y: 0 };
-                const size = headerMenuSize();
-                const half = size / 2;
-                const left = clampHeaderMenu(event.clientX - drag.dx, margin, maxLeft);
-                const top = clampHeaderMenu(event.clientY - drag.dy, margin, maxTop);
-                const ballX = clampHeaderMenu(left - offset.x, -half, Math.max(-half, innerWidth - size + half));
-                const ballY = clampHeaderMenu(top - offset.y, -half, Math.max(-half, innerHeight - size + half));
-                placeHeaderMenu(ballX, ballY, null, false);
-                const anchor = headerMenuAnchorRect();
-                if (!anchor) return;
-                const finalLeft = clampHeaderMenu(anchor.left + offset.x, margin, maxLeft);
-                const finalTop = clampHeaderMenu(anchor.top + offset.y, margin, maxTop);
-                panel.style.left = `${Math.round(finalLeft)}px`;
-                panel.style.top = `${Math.round(finalTop)}px`;
-                panelOffsets[key] = { x: finalLeft - anchor.left, y: finalTop - anchor.top };
-            });
-            const endDrag = (event) => {
-                const drag = panelDrag;
-                if (!drag || drag.panel !== panel || (event && event.pointerId !== drag.pointerId)) return;
-                panelDrag = null;
-                panelDragSuppress = false;
-                head.classList.remove('is-dragging');
-                try { head.releasePointerCapture(event.pointerId); } catch (_) { }
-                if (drag.moved) saveHeaderMenuPos();
+                addEventListener('pointermove', onMove);
+                addEventListener('pointerup', endDrag);
+                addEventListener('pointercancel', endDrag);
             };
-            head.addEventListener('pointerup', endDrag);
-            head.addEventListener('pointercancel', endDrag);
+            head.addEventListener('mousedown', startDrag);
+            head.addEventListener('pointerdown', (event) => {
+                if (event.pointerType === 'mouse') return;
+                startDrag(event);
+            });
         }
 
         function placeFloatingPanels() {
             placeFloatingPanel(settingsPanel);
             placeFloatingPanel(reversePanel);
+            if (historyPanel) placeFloatingPanel(historyPanel);
+            if (viewerPanel) placeFloatingPanel(viewerPanel);
         }
+        try {
+            globalThis.__NAI_HISTORY_PANEL__ = {
+                register(el) { historyPanel = el || null; },
+                place() { if (historyPanel) placeFloatingPanel(historyPanel); },
+                attachDrag() { if (historyPanel) attachPanelDrag(historyPanel); },
+                clearDock() { if (historyPanel) panelBallDock[panelDragKey(historyPanel)] = null; },
+                origin() { return headerMenuOrigin(); },
+                cancelAnim(el) { cancelFloatAnim(el || historyPanel); },
+                animateOpen(el, origin) { beginFloatOpen(el || historyPanel, origin || headerMenuOrigin()); },
+                animateClose(el, finalize, origin) { beginFloatClose(el || historyPanel, finalize, origin || headerMenuOrigin()); }
+            };
+            globalThis.__NAI_VIEWER_PANEL__ = {
+                register(el) { viewerPanel = el || null; },
+                place() { if (viewerPanel) placeFloatingPanel(viewerPanel); },
+                attachDrag() { if (viewerPanel) attachPanelDrag(viewerPanel); },
+                clearDock() { if (viewerPanel) panelBallDock.viewer = null; },
+                origin() { return headerMenuOrigin(); },
+                cancelAnim(el) { cancelFloatAnim(el); },
+                animateOpen(el, origin) { beginFloatOpen(el, origin || headerMenuOrigin()); },
+                animateClose(el, finalize, origin) { beginFloatClose(el, finalize, origin || headerMenuOrigin()); },
+                setBallHidden(hidden) {
+                    document.documentElement.classList.toggle('nai-viewer-maximized', !!hidden);
+                }
+            };
+        } catch (_) { }
 
         function updateHeaderMenuIcon() {
             const button = headerMenuButton;
@@ -7024,12 +7547,15 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             if (button.dataset.naiIcon !== mode) {
                 button.innerHTML = activeFeature === 'settings' ? SETTINGS_SVG
                     : activeFeature === 'reverse' ? REVERSE_SVG
+                    : activeFeature === 'history' ? HISTORY_SVG
                     : NOVELAI_LOGO_SVG;
                 button.dataset.naiIcon = mode;
             }
             const label = activeFeature === 'reverse'
                 ? (currentLocale === 'zh' ? '图片反推标签' : 'Reverse image tags')
-                : activeFeature === 'settings'
+                : activeFeature === 'history'
+                    ? (currentLocale === 'zh' ? '历史管理' : 'History manager')
+                    : activeFeature === 'settings'
                 ? (currentLocale === 'zh' ? '设置' : 'Settings')
                 : 'NovelAI Helper';
             button.setAttribute('aria-label', label);
@@ -7041,6 +7567,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             if (!button) return;
             if (activeFeature === 'settings' && !(settingsPanel && settingsPanel.classList.contains('is-open'))) activeFeature = null;
             if (activeFeature === 'reverse' && !(reversePanel && reversePanel.classList.contains('is-open'))) activeFeature = null;
+            if (activeFeature === 'history' && !historyManagerOpen()) activeFeature = null;
             const open = !!activeFeature;
             button.classList.toggle('is-active', open);
             button.setAttribute('aria-expanded', (open || menuExpanded) ? 'true' : 'false');
@@ -7054,20 +7581,36 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             const style = document.createElement('style');
             style.id = 'nai-header-menu-style';
             style.textContent = [
-                `#${HEADER_MENU_ID}{position:fixed;z-index:2147482000;display:flex;align-items:center;justify-content:center;width:var(--nai-fab-size,38px);height:var(--nai-fab-size,38px);padding:0;border:1px solid rgba(255,255,255,.12);border-radius:50%;background:rgba(24,25,38,.78);color:#e9e9f4;cursor:grab;opacity:.58;box-shadow:0 6px 18px rgba(0,0,0,.32);-webkit-backdrop-filter:blur(8px) saturate(1.1);backdrop-filter:blur(8px) saturate(1.1);touch-action:none;-webkit-tap-highlight-color:transparent;transition:opacity .16s ease,box-shadow .16s ease,border-color .16s ease,background-color .16s ease,color .16s ease,left .26s cubic-bezier(.22,.61,.36,1),top .26s cubic-bezier(.22,.61,.36,1);}`,
-                `#${HEADER_MENU_ID}:hover{opacity:.95;box-shadow:0 8px 22px rgba(0,0,0,.4);border-color:var(--nai-fab-accent-line, rgba(255,255,255,.28));}`,
+                `#${HEADER_MENU_ID}{position:fixed;z-index:2147482000;display:flex;align-items:center;justify-content:center;width:var(--nai-fab-size,38px);height:var(--nai-fab-size,38px);padding:0;border:2px solid var(--nai-fab-accent-line, rgba(255,255,255,.28));border-radius:50%;background:rgba(24,25,38,.78);color:#e9e9f4;cursor:grab;opacity:.55;box-shadow:0 6px 18px rgba(0,0,0,.32),0 0 0 2px var(--nai-fab-accent-soft, rgba(227,204,120,.14));-webkit-backdrop-filter:blur(8px) saturate(1.1);backdrop-filter:blur(8px) saturate(1.1);touch-action:none;-webkit-tap-highlight-color:transparent;transition:opacity .16s ease,box-shadow .16s ease,border-color .16s ease,background-color .16s ease,color .16s ease,left .42s cubic-bezier(.34,1.56,.64,1),top .42s cubic-bezier(.34,1.56,.64,1);}`,
+                `#${HEADER_MENU_ID}:hover{opacity:1;box-shadow:0 8px 22px rgba(0,0,0,.4),0 0 0 4px var(--nai-fab-accent-glow, rgba(227,204,120,.26));border-color:var(--nai-fab-accent, #e3cc78);}`,
                 `#${HEADER_MENU_ID}:focus-visible{outline:2px solid var(--nai-fab-accent, #e3cc78);outline-offset:3px;opacity:1;}`,
-                `#${HEADER_MENU_ID}.is-docked{opacity:.5;box-shadow:0 4px 12px rgba(0,0,0,.3);}`,
-                `#${HEADER_MENU_ID}.is-docked:hover{opacity:.85;}`,
-                `#${HEADER_MENU_ID}.is-active{opacity:1;color:var(--nai-fab-accent-ink, #191a26);background:var(--nai-fab-accent, #e3cc78);border-color:var(--nai-fab-accent, #e3cc78);box-shadow:0 0 0 3px var(--nai-fab-accent-glow, rgba(227,204,120,.26)),0 8px 20px rgba(0,0,0,.42);}`,
-                `#${HEADER_MENU_ID}.is-dragging{opacity:1;cursor:grabbing;box-shadow:0 10px 26px rgba(0,0,0,.45);}`,
-                `#${HEADER_MENU_ID} svg{width:calc(var(--nai-fab-size,38px) * .54);height:calc(var(--nai-fab-size,38px) * .54);fill:currentColor;pointer-events:none;}`,
-                `.nai-feature-fab{position:fixed;z-index:2147481999;display:flex;align-items:center;justify-content:center;width:0;height:0;padding:0;border:1px solid var(--nai-fab-accent-line, rgba(255,255,255,.28));border-radius:50%;background:rgba(24,25,38,.9);color:var(--nai-fab-accent, #e3cc78);cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.36);-webkit-backdrop-filter:blur(8px) saturate(1.1);backdrop-filter:blur(8px) saturate(1.1);touch-action:manipulation;-webkit-tap-highlight-color:transparent;visibility:hidden;pointer-events:none;opacity:0;transform:scale(.6) translateY(-10px);transition:opacity .18s ease,transform .24s cubic-bezier(.2,.9,.25,1.25),background-color .16s ease,color .16s ease,box-shadow .16s ease,visibility 0s linear .24s;}`,
+                `#${HEADER_MENU_ID}.is-docked{opacity:.5;box-shadow:0 4px 12px rgba(0,0,0,.3),0 0 0 2px var(--nai-fab-accent-soft, rgba(227,204,120,.14));}`,
+                `#${HEADER_MENU_ID}.is-docked:hover{opacity:1;box-shadow:0 8px 22px rgba(0,0,0,.4),0 0 0 4px var(--nai-fab-accent-glow, rgba(227,204,120,.26));}`,
+                `#${HEADER_MENU_ID}[aria-expanded="true"]{opacity:1;box-shadow:0 8px 22px rgba(0,0,0,.4),0 0 0 4px var(--nai-fab-accent-glow, rgba(227,204,120,.26));border-color:var(--nai-fab-accent, #e3cc78);}`,
+                `#${HEADER_MENU_ID}.is-active{opacity:1;color:var(--nai-fab-accent-ink, #191a26);background:var(--nai-fab-accent, #e3cc78);border-color:var(--nai-fab-accent, #e3cc78);box-shadow:0 0 0 4px var(--nai-fab-accent-glow, rgba(227,204,120,.26)),0 8px 20px rgba(0,0,0,.42);}`,
+                `#${HEADER_MENU_ID}.is-dragging{opacity:1;cursor:grabbing;box-shadow:0 10px 26px rgba(0,0,0,.45),0 0 0 5px var(--nai-fab-accent-glow, rgba(227,204,120,.26));}`,
+                `@keyframes nai-fab-snap{0%{transform:scale(1)}45%{transform:scale(1.14)}100%{transform:scale(1)}}`,
+                `#${HEADER_MENU_ID}.is-snapping{animation:nai-fab-snap .42s cubic-bezier(.34,1.56,.64,1);}`,
+                `#${HEADER_MENU_ID} svg{width:calc(var(--nai-fab-size,38px) * .62);height:calc(var(--nai-fab-size,38px) * .62);fill:currentColor;filter:drop-shadow(0 0 3px var(--nai-fab-accent-glow, rgba(227,204,120,.26)));pointer-events:none;}`,
+                `.nai-feature-fab{position:fixed;z-index:2147481999;display:flex;align-items:center;justify-content:center;width:0;height:0;padding:0;border:2px solid var(--nai-fab-accent-line, rgba(255,255,255,.28));border-radius:50%;background:rgba(24,25,38,.9);color:var(--nai-fab-accent, #e3cc78);cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.36),0 0 0 2px var(--nai-fab-accent-soft, rgba(227,204,120,.14));-webkit-backdrop-filter:blur(8px) saturate(1.1);backdrop-filter:blur(8px) saturate(1.1);touch-action:manipulation;-webkit-tap-highlight-color:transparent;visibility:hidden;pointer-events:none;opacity:0;transform:scale(.6) translateY(-10px);transition:opacity .18s ease,transform .24s cubic-bezier(.2,.9,.25,1.25),background-color .16s ease,color .16s ease,box-shadow .16s ease,visibility 0s linear .24s;}`,
                 `.nai-feature-fab.is-visible{visibility:visible;pointer-events:auto;opacity:1;transform:none;transition:opacity .18s ease,transform .24s cubic-bezier(.2,.9,.25,1.25),background-color .16s ease,color .16s ease,box-shadow .16s ease,visibility 0s linear 0s;}`,
-                `.nai-feature-fab:hover{background:rgba(34,35,52,.96);box-shadow:0 8px 22px rgba(0,0,0,.44);}`,
-                `.nai-feature-fab.is-active{background:var(--nai-fab-accent, #e3cc78);color:var(--nai-fab-accent-ink, #191a26);box-shadow:0 0 0 3px var(--nai-fab-accent-glow, rgba(227,204,120,.26)),0 8px 20px rgba(0,0,0,.42);}`,
+                `.nai-feature-fab:hover{background:rgba(34,35,52,.96);border-color:var(--nai-fab-accent, #e3cc78);box-shadow:0 8px 22px rgba(0,0,0,.44),0 0 0 4px var(--nai-fab-accent-glow, rgba(227,204,120,.26));}`,
+                `.nai-feature-fab.is-active{background:var(--nai-fab-accent, #e3cc78);color:var(--nai-fab-accent-ink, #191a26);box-shadow:0 0 0 4px var(--nai-fab-accent-glow, rgba(227,204,120,.26)),0 8px 20px rgba(0,0,0,.42);}`,
                 `.nai-feature-fab:focus-visible{outline:2px solid var(--nai-fab-accent, #e3cc78);outline-offset:3px;}`,
-                `.nai-feature-fab svg{width:44%;height:44%;fill:currentColor;pointer-events:none;}`,
+                `.nai-feature-fab svg{width:52%;height:52%;fill:currentColor;filter:drop-shadow(0 0 4px var(--nai-fab-accent-glow, rgba(227,204,120,.26)));pointer-events:none;}`,
+                `#nai-first-run-tip{position:fixed;z-index:2147482500;box-sizing:border-box;width:calc(268px * var(--nai-font-unit,1));max-width:calc(100vw - 24px);padding:calc(12px * var(--nai-font-unit,1)) calc(14px * var(--nai-font-unit,1));border:1px solid var(--nai-fab-accent-line,var(--nai-popup-border,#424563));border-radius:12px;background:linear-gradient(var(--nai-fab-accent-soft,rgba(227,204,120,.08)),var(--nai-fab-accent-soft,rgba(227,204,120,.08))),var(--nai-popup-bg,rgba(25,26,46,.98));color:var(--nai-popup-text,#e8e8f2);box-shadow:0 0 0 1px var(--nai-fab-accent-glow,transparent),var(--nai-popup-shadow,0 18px 48px rgba(0,0,0,.55));font-family:var(--nai-popup-font,-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif);font-size:calc(12.5px * var(--nai-font-unit,1));line-height:1.55;cursor:pointer;opacity:0;transform-origin:var(--nai-tip-origin-x,50%) var(--nai-tip-origin-y,50%);transform:translate(var(--nai-tip-from-x,0px),var(--nai-tip-from-y,6px)) scale(.32);transition:opacity .22s ease,transform .42s cubic-bezier(.2,.9,.25,1.18),border-color .2s ease;}`,
+                `#nai-first-run-tip.is-visible{opacity:1;transform:none;}`,
+                `#nai-first-run-tip::after{content:"";position:absolute;top:var(--nai-tip-arrow-top,50%);width:0;height:0;border:7px solid transparent;transform:translateY(-50%);}`,
+                `#nai-first-run-tip.is-left::after{right:-14px;border-left-color:var(--nai-popup-bg,rgba(25,26,46,.98));}`,
+                `#nai-first-run-tip.is-right::after{left:-14px;border-right-color:var(--nai-popup-bg,rgba(25,26,46,.98));}`,
+                `.nai-first-run-head{display:flex;align-items:center;justify-content:space-between;gap:8px;}`,
+                `.nai-first-run-title{font-size:calc(13px * var(--nai-font-unit,1));font-weight:600;color:var(--nai-fab-accent,var(--nai-popup-accent,#e3cc78));}`,
+                `.nai-first-run-en{display:block;margin-top:calc(1px * var(--nai-font-unit,1));font-size:calc(11px * var(--nai-font-unit,1));letter-spacing:.03em;color:var(--nai-fab-accent,var(--nai-popup-accent,#e3cc78));opacity:.8;}`,
+                `.nai-first-run-close{display:inline-flex;align-items:center;justify-content:center;width:calc(18px * var(--nai-font-unit,1));height:calc(18px * var(--nai-font-unit,1));flex:none;padding:0;border:0;background:none;color:var(--nai-popup-muted,#8f92ad);font:inherit;font-size:calc(14px * var(--nai-font-unit,1));line-height:1;cursor:pointer;}`,
+                `.nai-first-run-close:hover{color:var(--nai-fab-accent,var(--nai-popup-accent,#e3cc78));}`,
+                `.nai-first-run-body{margin-top:calc(5px * var(--nai-font-unit,1));color:var(--nai-popup-text,#e8e8f2);}`,
+                `.nai-first-run-body-en{margin-top:calc(2px * var(--nai-font-unit,1));color:var(--nai-popup-muted,#8f92ad);font-size:calc(11.5px * var(--nai-font-unit,1));}`,
+                `html.nai-viewer-maximized #${HEADER_MENU_ID},html.nai-viewer-maximized .nai-feature-fab,html.nai-viewer-maximized #nai-first-run-tip{display:none!important;}`,
             ].join('\n');
             (document.head || document.documentElement).appendChild(style);
         }
@@ -7099,11 +7642,12 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             if (!drag.moved) {
                 if (Math.abs(event.clientX - drag.startX) < 4 && Math.abs(event.clientY - drag.startY) < 4) return;
                 drag.moved = true;
-                headerMenuDockMemory = null;
                 delete button.dataset.edge;
                 button.classList.remove('is-docked');
                 panelBallDock.settings = null;
                 panelBallDock.reverse = null;
+                panelBallDock.history = null;
+                panelBallDock.viewer = null;
                 if (menuExpanded) {
                     menuExpanded = false;
                     syncHeaderMenuActive();
@@ -7112,7 +7656,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             const size = headerMenuSize();
             const half = size / 2;
             const x = clampHeaderMenu(event.clientX - drag.dx, -half, Math.max(-half, innerWidth - size + half));
-            const y = clampHeaderMenu(event.clientY - drag.dy, -half, Math.max(-half, innerHeight - size + half));
+            const y = clampHeaderMenu(event.clientY - drag.dy, 0, Math.max(0, innerHeight - size));
             headerMenuPos = { x, y, edge: null };
             button.style.left = `${Math.round(x)}px`;
             button.style.top = `${Math.round(y)}px`;
@@ -7134,18 +7678,18 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             const size = headerMenuSize();
             const { x, y } = headerMenuPos;
             const cx = x + size / 2;
-            const cy = y + size / 2;
             const threshold = size * 0.85;
             const options = [
                 { edge: 'left', distance: cx },
-                { edge: 'right', distance: innerWidth - cx },
-                { edge: 'top', distance: cy },
-                { edge: 'bottom', distance: innerHeight - cy }
+                { edge: 'right', distance: innerWidth - cx }
             ].sort((a, b) => a.distance - b.distance);
             const nearest = options[0];
             if (nearest && nearest.distance <= threshold) {
-                headerMenuDockMemory = null;
                 placeHeaderMenu(x, y, nearest.edge, true);
+                button.classList.remove('is-snapping');
+                void button.offsetWidth;
+                button.classList.add('is-snapping');
+                setTimeout(() => button.classList.remove('is-snapping'), 460);
             } else {
                 placeHeaderMenu(x, y, null, true);
             }
@@ -7169,14 +7713,11 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     if (headerMenuSuppressClick) return;
                     if (activeFeature === 'settings') { closeSettingsPanel(); return; }
                     if (activeFeature === 'reverse') { closeReversePanel(); return; }
-                    if (headerMenuPos && headerMenuPos.edge && !menuExpanded) {
-                        headerMenuDockMemory = headerMenuPos.edge;
-                        const cursor = (event.clientX || event.clientY) ? { x: event.clientX, y: event.clientY } : null;
-                        revealHeaderMenu(true, cursor);
-                    }
+                    if (activeFeature === 'history') { toggleHistoryPanel(); return; }
                     menuExpanded = !menuExpanded;
                     ensureSettingsFab();
                     ensureReverseFab();
+                    ensureHistoryFab();
                     syncHeaderMenuActive();
                 });
                 button.addEventListener('pointerdown', onHeaderMenuPointerDown);
@@ -7196,33 +7737,135 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             return button;
         }
 
-        function initHeaderMenuButton() {
-            ensureHeaderMenuButton();
-            ensureReverseFab();
-            addEventListener('resize', () => {
-                const prev = headerMenuSize();
-                if (!headerMenuPos) {
-                    updateHeaderMenuGeometry();
-                } else {
-                    let { x, y, edge } = headerMenuPos;
-                    updateHeaderMenuGeometry();
-                    const next = headerMenuSize();
-                    if (next !== prev) {
-                        x += (prev - next) / 2;
-                        y += (prev - next) / 2;
-                    }
-                    placeHeaderMenu(x, y, edge, false);
-                    snapHeaderMenuIfClipped();
-                }
-                placeFloatingPanels();
-                placeReverseFab();
-            }, { passive: true });
-            if (!headerMenuTimer) {
-                headerMenuTimer = setInterval(() => {
-                    if (!headerMenuButton || !headerMenuButton.isConnected) ensureHeaderMenuButton();
-                    else applyFabAccent(false);
-                }, 2000);
+        function positionFirstRunTip() {
+            const tip = firstRunTipEl;
+            if (!tip || !tip.isConnected || !headerMenuPos) return;
+            const size = headerMenuSize();
+            const gap = 14;
+            const margin = 8;
+            const width = tip.offsetWidth;
+            const height = tip.offsetHeight;
+            if (!width || !height) return;
+            const ballLeft = headerMenuPos.x;
+            const ballCenterY = headerMenuPos.y + size / 2;
+            const side = ballLeft - margin - gap >= width ? 'left' : 'right';
+            let left = side === 'left' ? ballLeft - gap - width : ballLeft + size + gap;
+            left = clampHeaderMenu(left, margin, Math.max(margin, innerWidth - width - margin));
+            const top = clampHeaderMenu(ballCenterY - height / 2, margin, Math.max(margin, innerHeight - height - margin));
+            tip.style.left = `${Math.round(left)}px`;
+            tip.style.top = `${Math.round(top)}px`;
+            const ballCx = ballLeft + size / 2;
+            tip.style.setProperty('--nai-tip-from-x', `${Math.round(ballCx - left - width / 2)}px`);
+            tip.style.setProperty('--nai-tip-from-y', `${Math.round(ballCenterY - top - height / 2)}px`);
+            tip.style.setProperty('--nai-tip-origin-x', `${Math.round(ballCx - left)}px`);
+            tip.style.setProperty('--nai-tip-origin-y', `${Math.round(ballCenterY - top)}px`);
+            tip.style.setProperty('--nai-tip-arrow-top', `${Math.round(clampHeaderMenu(ballCenterY - top, 12, height - 12))}px`);
+            tip.classList.toggle('is-left', side === 'left');
+            tip.classList.toggle('is-right', side === 'right');
+        }
+
+        function dismissFirstRunTip() {
+            const tip = firstRunTipEl;
+            if (!tip) return;
+            firstRunTipEl = null;
+            tip.classList.remove('is-visible');
+            setTimeout(() => { if (tip.isConnected) tip.remove(); }, 220);
+        }
+
+        function ensureFirstRunTip() {
+            if (firstRunTipEl && firstRunTipEl.isConnected) return firstRunTipEl;
+            const tip = document.createElement('div');
+            tip.id = 'nai-first-run-tip';
+            tip.setAttribute('role', 'status');
+            tip.innerHTML = `<div class="nai-first-run-head"><span class="nai-first-run-title">从这里打开助手<span class="nai-first-run-en">Start here</span></span><button class="nai-first-run-close" type="button" aria-label="${settingsText('关闭引导', 'Dismiss tip')}">×</button></div><div class="nai-first-run-body"><div>点击可展开功能。</div><div class="nai-first-run-body-en">Click to expand features.</div></div>`;
+            tip.addEventListener('click', dismissFirstRunTip);
+            (document.body || document.documentElement).appendChild(tip);
+            firstRunTipEl = tip;
+            return tip;
+        }
+
+        function maybeShowFirstRunTip() {
+            let seen = false;
+            try { seen = Boolean(GM_getValue(FIRST_RUN_TIP_KEY, false)); } catch (_) { }
+            if (seen) return;
+            try { GM_setValue(FIRST_RUN_TIP_KEY, true); } catch (_) { }
+            const tip = ensureFirstRunTip();
+            const reveal = () => {
+                if (!tip.isConnected) return;
+                positionFirstRunTip();
+                tip.classList.add('is-visible');
+            };
+            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(reveal);
+            else setTimeout(reveal, 0);
+        }
+
+        function scheduleFirstRunTip() {
+            const reveal = () => {
+                applyFabAccent(true);
+                maybeShowFirstRunTip();
+            };
+            const show = () => {
+                if (typeof requestAnimationFrame === 'function') requestAnimationFrame(reveal);
+                else setTimeout(reveal, 0);
+            };
+            if (document.readyState === 'complete') {
+                show();
+                return;
             }
+            setTimeout(show, 1200);
+        }
+
+        function initHeaderMenuButton() {
+            let revealed = false;
+            const reveal = () => {
+                if (revealed) return;
+                revealed = true;
+                applyFabAccent(true);
+                ensureHeaderMenuButton();
+                ensureReverseFab();
+                ensureHistoryFab();
+                addEventListener('resize', () => {
+                    updateHeaderMenuGeometry(true);
+                    positionFirstRunTip();
+                    placeFloatingPanels();
+                    placeReverseFab();
+                }, { passive: true });
+                if (!headerMenuTimer) {
+                    headerMenuTimer = setInterval(() => {
+                        if (!headerMenuButton || !headerMenuButton.isConnected) ensureHeaderMenuButton();
+                        else applyFabAccent(false);
+                    }, 2000);
+                }
+                scheduleFirstRunTip();
+            };
+            const DEFAULT_ACCENT_HEX = '#e3cc78';
+            let lastHex = null;
+            let stable = 0;
+            let tries = 0;
+            let missingTries = 0;
+            const tick = () => {
+                if (revealed) return;
+                tries++;
+                const accent = detectPageFabAccent();
+                if (!accent) {
+                    lastHex = null;
+                    stable = 0;
+                    missingTries++;
+                    if (missingTries >= 60) { reveal(); return; }
+                } else {
+                    missingTries = 0;
+                    if (accent.hex === lastHex) stable++;
+                    else { lastHex = accent.hex; stable = 1; }
+                    const isDefaultGold = accent.hex.toLowerCase() === DEFAULT_ACCENT_HEX;
+                    const needed = isDefaultGold
+                        ? (document.readyState === 'complete' ? 16 : Infinity)
+                        : 1;
+                    if (stable >= needed) { reveal(); return; }
+                }
+                if (tries >= 160) { reveal(); return; }
+                setTimeout(tick, 50);
+            };
+            tick();
         }
         document.addEventListener('keydown', (event) => {
             if (event.key !== 'Escape') return;
@@ -7404,13 +8047,23 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             }
             const all = [];
             const cjk = [];
+            const byCanonical = new Map();
             for (const [alias, tags] of bucketMap.entries()) {
                 const entry = { alias, norm: normalizeQuery(alias), spaced: alias.replace(/_/g, ' '), tags };
                 all.push(entry);
                 if (CJK_ALIAS_RE.test(alias)) cjk.push(entry);
+                const canonicalAlias = canonicalTagKey(alias);
+                if (!canonicalAlias) continue;
+                const list = byCanonical.get(canonicalAlias);
+                if (list) {
+                    for (const en of tags) if (!list.includes(en)) list.push(en);
+                } else {
+                    byCanonical.set(canonicalAlias, tags.slice());
+                }
             }
             aliasEntries = all;
             cjkAliasEntries = cjk;
+            aliasCategoryIndex = byCanonical;
         }
 
         function parseCsvLine(line) {
@@ -7527,6 +8180,9 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             translations = new Map();
             translationMeta = new Map();
             tagCatalog = new Map();
+            aliasEntries = [];
+            cjkAliasEntries = [];
+            aliasCategoryIndex = new Map();
             seedV5TagGlossary();
         }
 
@@ -7559,16 +8215,18 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 height: Math.round(rect.height),
                 left: Math.round(rect.left),
                 top: Math.round(rect.top),
+                autoSized: popup.dataset.autoSized === '1',
                 pinned: popupPinned,
                 viewMode: popup.dataset.viewMode === 'list' ? 'list' : 'cards',
             });
         }
         function applyPopupState(state) {
             if (!popup || !state) return;
-            const width = Math.max(360, Math.min(Number(state.width) || 760, innerWidth - 16));
-            const height = Math.max(220, Math.min(Number(state.height) || 420, innerHeight - 16));
+            const width = Math.max(POPUP_MIN_W, Math.min(Number(state.width) || POPUP_BASE_W, innerWidth - 16));
+            const height = Math.max(POPUP_MIN_H, Math.min(Number(state.height) || POPUP_BASE_H, innerHeight - 16));
             popup.style.width = `${Math.round(width)}px`;
             popup.style.height = `${Math.round(height)}px`;
+            popup.dataset.autoSized = state.autoSized ? '1' : '';
             if (Number.isFinite(state.left) && Number.isFinite(state.top)) {
                 const left = Math.max(8, Math.min(state.left, innerWidth - width - 8));
                 const top = Math.max(8, Math.min(state.top, innerHeight - height - 8));
@@ -7582,6 +8240,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         }
         function toggleSuggestionView(button) {
             if (!popup) return;
+            suggestionRowsCache = null;
             const listMode = popup.dataset.viewMode === 'list';
             popup.dataset.viewMode = listMode ? 'cards' : 'list';
             if (button) button.innerHTML = listMode ? CARD_VIEW_SVG : LIST_VIEW_SVG;
@@ -8276,7 +8935,21 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             return null;
         }
 
+        const POPUP_THEME_TTL = 2000;
+        let popupThemeCache = null;
+        let popupThemeAt = 0;
         function applyNovelAiPopupTheme(popup, requireAccent = false) {
+            const now = performance.now();
+            if (popupThemeCache && now - popupThemeAt < POPUP_THEME_TTL) {
+                for (const [name, value] of Object.entries(popupThemeCache.variables)) {
+                    if (popup.style.getPropertyValue(name) !== value) popup.style.setProperty(name, value);
+                    if (document.documentElement.style.getPropertyValue(name) !== value) {
+                        document.documentElement.style.setProperty(name, value);
+                    }
+                }
+                popup.dataset.naiTheme = popupThemeCache.isLight ? 'light' : 'dark';
+                return true;
+            }
             const fallbackPage = { r: 19, g: 21, b: 44, a: 1 };
             const pageBg = findComputedColor(['.image-gen-page', 'body'], 'backgroundColor') || fallbackPage;
             let panelBg = findComputedColor([
@@ -8373,6 +9046,8 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 document.documentElement.style.setProperty(name, value);
             }
             popup.dataset.naiTheme = isLight ? 'light' : 'dark';
+            popupThemeCache = { variables, isLight };
+            popupThemeAt = now;
             return true;
         }
         try { globalThis.__NAIApplyPopupTheme = applyNovelAiPopupTheme; } catch (_) { }
@@ -8425,6 +9100,28 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             return lookupKnownCategory(tag.en);
         }
 
+        const NAI_QUALITY_TAGS = new Set([
+            'best quality', 'amazing quality', 'great quality', 'normal quality',
+            'bad quality', 'worst quality', 'high quality', 'low quality',
+            'masterpiece', 'top aesthetic', 'very aesthetic', 'aesthetic',
+            'displeasing', 'very displeasing',
+        ]);
+        const NAI_QUALITY_CATEGORY = 5;
+
+        const COUNT_NOUN_TAG_RE = /^(?:\d+\s*\+?\s*)?(girls?|boys?|others?)$/i;
+
+        function lookupAliasCategory(canonical) {
+            const list = aliasCategoryIndex.get(canonical);
+            if (!list || !list.length) return null;
+            for (const en of list) {
+                const meta = tagCatalog.get(en) || translationMeta.get(en);
+                if (!meta || meta.category === null || meta.category === undefined) continue;
+                const category = Number(meta.category);
+                if (Number.isFinite(category)) return category;
+            }
+            return null;
+        }
+
         function lookupKnownCategory(tagName) {
             const raw = String(tagName || '').trim();
             if (!raw) return null;
@@ -8443,7 +9140,44 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 const category = Number(meta.category);
                 if (Number.isFinite(category)) return category;
             }
+            const aliasCategory = lookupAliasCategory(canonical);
+            if (aliasCategory !== null) return aliasCategory;
+            if (COUNT_NOUN_TAG_RE.test(canonical)) return 0;
+            if (NAI_QUALITY_TAGS.has(canonical.replace(/_/g, ' '))) return NAI_QUALITY_CATEGORY;
             return null;
+        }
+
+        function lookupKnownCount(tagName) {
+            const raw = String(tagName || '').trim();
+            if (!raw) return undefined;
+            const canonical = canonicalTagKey(raw);
+            const candidates = new Set([
+                raw,
+                raw.toLowerCase(),
+                raw.replace(/_/g, ' '),
+                raw.replace(/_/g, ' ').toLowerCase(),
+                canonical,
+                canonical.replace(/_/g, ' '),
+            ]);
+            const aliasTarget = NAI_TAG_ALIASES[raw] || NAI_TAG_ALIASES[canonical];
+            if (aliasTarget) candidates.add(aliasTarget);
+            const readCount = (meta) => {
+                if (!meta || meta.count === null || meta.count === undefined) return undefined;
+                const value = Number(meta.count);
+                return Number.isFinite(value) ? value : undefined;
+            };
+            for (const key of candidates) {
+                const count = readCount(tagCatalog.get(key) || translationMeta.get(key));
+                if (count !== undefined) return count;
+            }
+            const list = aliasCategoryIndex.get(canonical);
+            if (list) {
+                for (const en of list) {
+                    const count = readCount(tagCatalog.get(en) || translationMeta.get(en));
+                    if (count !== undefined) return count;
+                }
+            }
+            return undefined;
         }
 
         const PromptCategoryColors = (() => {
@@ -8862,8 +9596,18 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 return buckets;
             }
 
+            function clearHighlights() {
+                Object.keys(CATEGORY_COLORS).forEach((category) => {
+                    try { registry.delete(`nai-tag-${category}`); } catch (_) { }
+                });
+            }
+
             function apply() {
                 if (!registry || typeof HighlightCtor !== 'function') return;
+                if (!promptColorEnabled) {
+                    clearHighlights();
+                    return;
+                }
                 let buckets;
                 try {
                     buckets = collectRanges();
@@ -8908,7 +9652,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     if (mutation.type !== 'childList') continue;
                     for (const node of mutation.addedNodes) {
                         if (node.nodeType !== 1) continue;
-                        if (node.matches(ROOT_SELECTOR) || node.querySelector(ROOT_SELECTOR)) return true;
+                        if (node.matches(ROOT_SELECTOR) || (node.closest && node.closest(ROOT_SELECTOR)) || node.querySelector(ROOT_SELECTOR)) return true;
                     }
                 }
                 return false;
@@ -8922,13 +9666,15 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     .join('\n');
                 GM_addStyle(style);
                 const refreshOnPromptEvent = (event) => {
+                    if (!promptColorEnabled) return;
                     const target = event.target;
-                    if (target && target.closest && target.closest(ROOT_SELECTOR)) schedule(true);
+                    if (target && target.closest && target.closest(ROOT_SELECTOR)) schedule();
                 };
                 document.addEventListener('input', refreshOnPromptEvent, true);
                 document.addEventListener('focusin', refreshOnPromptEvent, true);
                 const observer = new MutationObserver((mutations) => {
-                    if (mutationTouchesPrompt(mutations)) schedule(true);
+                    if (!promptColorEnabled) return;
+                    if (mutationTouchesPrompt(mutations)) schedule();
                 });
                 observer.observe(document.body || document.documentElement, {
                     childList: true,
@@ -8949,7 +9695,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     en: tag,
                     insertName: NAI_TAG_ALIASES[tag] || tag,
                     category: lookupKnownCategory(tag),
-                    count: undefined,
+                    count: lookupKnownCount(tag),
                 }));
         }
         function getFavoriteItems() { return tagsToItems(favoriteTags); }
@@ -8996,6 +9742,11 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         }
 
         function updatePopup(input, matches, overrideHint = null, query = '', view = 'suggest', countOrder = 'desc') {
+            if (!promptHasFocus(input)) {
+                if (popup && popup.classList.contains('is-open')) hidePopup(true);
+                else isPopupActive = false;
+                return;
+            }
             const searchInputBefore = popup ? popup.querySelector('.suggestion-search-input') : null;
             let restoreSearchFocus = searchBoxFocused;
             if (searchInputBefore) {
@@ -9046,11 +9797,16 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             const favoritesLabel = isChineseLocale ? '收藏' : 'Favorites';
             const excludedLabel = isChineseLocale ? '已排除' : 'Excluded';
 
-            popup.innerHTML = `<div class="suggestion-header">
+            const shellKey = `${currentLocale}|${tagDetailDocked ? '1' : '0'}|${popupPinned ? '1' : '0'}`;
+            const shellChanged = popup.dataset.shellKey !== shellKey;
+            let flexContainer = popup.querySelector('.suggestion-list');
+            if (shellChanged) {
+                popup.dataset.shellKey = shellKey;
+                popup.innerHTML = `<div class="suggestion-header">
                 <div class="suggestion-tabs">
                     <button class="suggestion-tab ${view === 'suggest' ? 'active' : ''}" type="button" data-view="suggest">${escapeSuggestionHtml(t('infoTitle'))}</button>
-                    <button class="suggestion-tab ${view === 'favorites' ? 'active' : ''}" type="button" data-view="favorites">★ ${favoritesLabel}<span class="suggestion-tab-count">${favoriteTags.size}</span></button>
-                    <button class="suggestion-tab ${view === 'excluded' ? 'active' : ''}" type="button" data-view="excluded">⊘ ${excludedLabel}<span class="suggestion-tab-count">${excludedTags.size}</span></button>
+                    <button class="suggestion-tab ${view === 'favorites' ? 'active' : ''}" type="button" data-view="favorites">★ ${favoritesLabel}</button>
+                    <button class="suggestion-tab ${view === 'excluded' ? 'active' : ''}" type="button" data-view="excluded">⊘ ${excludedLabel}</button>
                 </div>
                 <span class="suggestion-spacer"></span>
                 <div class="suggestion-search">
@@ -9059,7 +9815,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 </div>
                 <span class="suggestion-spacer"></span>
                 <button class="suggestion-detail-dock${tagDetailDocked ? ' active' : ''}" type="button" aria-label="${footerDock}" title="${footerDock}">${DETAIL_DOCK_SVG}</button>
-                <button class="suggestion-pin${popupPinned ? ' active' : ''}" type="button" aria-label="${footerPin}" title="${footerPin}">${PIN_SVG}</button>
+                <button class="suggestion-pin${popupPinned ? ' active' : ''}" type="button" aria-label="${footerPin}" title="${footerPin}">${popupPinned ? PIN_SVG : PIN_TILTED_SVG}</button>
                 <button class="suggestion-view-toggle" type="button" aria-label="${footerViewMode}" title="${footerViewMode}">${popup && popup.dataset.viewMode === 'list' ? CARD_VIEW_SVG : LIST_VIEW_SVG}</button>
                 <button class="suggestion-close" type="button" aria-label="${footerClose}" title="${footerClose}">${CROSS_SVG}</button>
             </div>
@@ -9073,18 +9829,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             </div>
             ${RESIZE_ZONE_HTML}`;
 
-            const flexContainer = popup.querySelector('.suggestion-list');
-            if (overrideHint && view === 'suggest') {
-                const scrollWrapper = popup.querySelector('.suggestion-scroll-wrapper');
-                if (scrollWrapper) {
-                    const note = document.createElement('div');
-                    note.className = 'suggestion-note';
-                    note.textContent = overrideHint;
-                    scrollWrapper.insertBefore(note, scrollWrapper.firstChild);
-                }
-            }
-            flexContainer.classList.remove('is-empty');
-            flexContainer.classList.toggle('single-item', matches.length === 1);
+            flexContainer = popup.querySelector('.suggestion-list');
             const searchInput = popup.querySelector('.suggestion-search-input');
             if (searchInput) {
                 searchInput.addEventListener('focus', () => { searchBoxFocused = true; });
@@ -9146,6 +9891,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     event.stopPropagation();
                     popupPinned = !popupPinned;
                     pinButton.classList.toggle('active', popupPinned);
+                    pinButton.innerHTML = popupPinned ? PIN_SVG : PIN_TILTED_SVG;
                     const label = isChineseLocale
                         ? (popupPinned ? '取消置顶' : '置顶浮层')
                         : (popupPinned ? 'Unpin popup' : 'Pin popup');
@@ -9233,6 +9979,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 360,
                 220,
                 (rect) => {
+                    popup.dataset.autoSized = '';
                     popupManualPosition = { left: rect.left, top: rect.top };
                     applyScale();
                     updateSuggestionColumns();
@@ -9245,9 +9992,12 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             );
 
             popup.querySelectorAll('.suggestion-tab').forEach((tab) => {
-                tab.addEventListener('mousedown', (event) => {
+                const activateTab = (event) => {
                     event.preventDefault();
                     event.stopPropagation();
+                    event.stopImmediatePropagation();
+                    ignoreOutsideUntil = performance.now() + 400;
+                    restorePromptSelection();
                     if (tab.dataset.view === 'favorites') {
                         updatePopup(input, getFavoriteItems(), null, '', 'favorites');
                     } else if (tab.dataset.view === 'excluded') {
@@ -9257,8 +10007,140 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                     } else {
                         hidePopup();
                     }
+                };
+                tab.addEventListener('mousedown', activateTab);
+                tab.addEventListener('click', (event) => {
+                    if (event.detail === 0) activateTab(event);
+                    else event.stopPropagation();
                 });
             });
+
+            const itemFromEvent = (event) => event.target instanceof Element
+                ? event.target.closest('.suggestion-item') : null;
+            const enterItem = (item) => {
+                const index = Number(item.dataset.index);
+                const tag = currentMatches[index];
+                if (!tag) return;
+                clearTimeout(itemHoverTimer);
+                hoveredItem = item;
+                showTagDetail(tag, item);
+                itemHoverTimer = setTimeout(() => {
+                    if (!isPopupActive || tagDetailPointer) return;
+                    isKeyboardNavigation = false;
+                    tagDetailLocked = false;
+                    if (selectedIndex !== index) { selectedIndex = index; updateSelectionUI(); }
+                }, 120);
+            };
+            const leaveItem = (item, event) => {
+                clearTimeout(itemHoverTimer);
+                if (hoveredItem === item) hoveredItem = null;
+                if (tagDetailDocked && tagDetailCard && tagDetailCard.classList.contains('is-open')) {
+                    const cardRect = tagDetailCard.getBoundingClientRect();
+                    const itemRect = item.getBoundingClientRect();
+                    const panelOnRight = cardRect.left >= itemRect.right - 2;
+                    const movedTowardPanel = panelOnRight
+                        ? event.clientX >= itemRect.right - 6
+                        : event.clientX <= itemRect.left + 6;
+                    if (movedTowardPanel) tagDetailLocked = true;
+                }
+                scheduleTagDetailHide();
+            };
+            flexContainer.addEventListener('mouseover', (event) => {
+                const item = itemFromEvent(event);
+                if (!item || item === hoveredItem) return;
+                if (hoveredItem) leaveItem(hoveredItem, event);
+                enterItem(item);
+            });
+            flexContainer.addEventListener('mouseout', (event) => {
+                const item = itemFromEvent(event);
+                if (!item) return;
+                const to = event.relatedTarget;
+                if (to && (to === item || (item.contains && item.contains(to)))) return;
+                if (hoveredItem === item) leaveItem(item, event);
+            });
+            flexContainer.addEventListener('mousedown', (event) => {
+                const item = itemFromEvent(event);
+                const removeButton = event.target instanceof Element
+                    ? event.target.closest('.suggestion-remove') : null;
+                if (removeButton && item) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.stopImmediatePropagation();
+                    if (event.button !== 0) return;
+                    const removeIndex = Number(item.dataset.index);
+                    const removeTag = currentMatches[removeIndex];
+                    if (!removeTag) return;
+                    ignoreOutsideUntil = performance.now() + 300;
+                    if (activeView === 'favorites') toggleFavorite(removeTag.en);
+                    else if (activeView === 'excluded') toggleExcluded(removeTag.en);
+                    refreshPopupAfterFavoriteChange();
+                    return;
+                }
+                if (!item || event.button !== 0) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const index = Number(item.dataset.index);
+                const tag = currentMatches[index];
+                if (!tag) return;
+                selectedIndex = index;
+                updateSelectionUI();
+                if (event.ctrlKey) { openWikiPage(tag.en); return; }
+                if (activeView === 'excluded') {
+                    pressSuggestionItem(item, () => {
+                        ignoreOutsideUntil = performance.now() + 300;
+                        requestAnimationFrame(() => {
+                            toggleExcluded(tag.en);
+                            updatePopup(lastInput || input, getExcludedItems(), null, '', 'excluded');
+                        });
+                    });
+                    return;
+                }
+                const currentInput = getActiveInputElement() || (lastInput && document.contains(lastInput) ? lastInput : null);
+                if (currentInput) {
+                    const rangeToRestore = lastKnownRange ? lastKnownRange.cloneRange() : getClonedSelectionRange();
+                    pressSuggestionItem(item, () => {
+                        if (!popup || !popup.classList.contains('is-open')) return;
+                        currentInput.focus();
+                        requestAnimationFrame(() => insertTag(currentInput, tag.insertName, rangeToRestore));
+                    });
+                }
+            });
+            flexContainer.addEventListener('contextmenu', (event) => {
+                const item = itemFromEvent(event);
+                if (!item) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const index = Number(item.dataset.index);
+                const tag = currentMatches[index];
+                if (!tag) return;
+                const currentInput = getActiveInputElement();
+                if (currentInput) {
+                    const range = getClonedSelectionRange();
+                    if (range && currentInput.contains(range.commonAncestorContainer)) {
+                        lastKnownRange = range;
+                    }
+                }
+                showContextMenu(tag.en, event.clientX, event.clientY);
+            });
+            }
+
+            popup.querySelectorAll('.suggestion-tab').forEach((tab) => {
+                tab.classList.toggle('active', tab.dataset.view === view);
+            });
+            const scrollWrapper = popup.querySelector('.suggestion-scroll-wrapper');
+            const staleNote = scrollWrapper && scrollWrapper.querySelector('.suggestion-note');
+            if (staleNote) staleNote.remove();
+            if (overrideHint && view === 'suggest' && scrollWrapper) {
+                const note = document.createElement('div');
+                note.className = 'suggestion-note';
+                note.textContent = overrideHint;
+                scrollWrapper.insertBefore(note, scrollWrapper.firstChild);
+            }
+            if (!flexContainer) return;
+            flexContainer.replaceChildren();
+            suggestionRowsCache = null;
+            flexContainer.classList.remove('is-empty');
+            flexContainer.classList.toggle('single-item', matches.length === 1);
 
             currentMatches = matches;
             if (matches.length === 0) {
@@ -9293,112 +10175,84 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 return;
             }
 
+            const fragment = document.createDocumentFragment();
             matches.forEach((tag, index) => {
-                const item = document.createElement('div');
-                item.className = 'suggestion-item';
                 const resolvedCategory = resolveSuggestionCategory(tag);
-                if (resolvedCategory !== null) {
-                    item.dataset.category = String(resolvedCategory);
-                }
-                const naiAlias = NAI_TAG_ALIASES[tag.en];
-                const enText = escapeSuggestionHtml(tag.en.replace(/_/g, ' '));
+                tag.insertName = NAI_TAG_ALIASES[tag.en] || tag.en;
                 const zhText = isChineseLocale ? (translations.get(tag.en) || '') : '';
-                const zhDisplay = zhText
-                    ? escapeSuggestionHtml(zhText)
-                    : settingsText('暂无翻译', 'No translation yet');
-                tag.insertName = naiAlias || tag.en;
                 const countText = formatSuggestionCount(tag.count) || '—';
-                const countHTML = `<span class="suggestion-count">${countText}</span>`;
-                let iconHTML = '<span class="suggestion-icon"></span>';
-                if (view === 'favorites' || favoriteTags.has(tag.en)) {
-                    iconHTML = `<span class="suggestion-icon fav-icon">${STAR_SVG}</span>`;
-                } else if (excludedTags.has(tag.en)) {
-                    iconHTML = `<span class="suggestion-icon excl-icon">${CROSS_SVG}</span>`;
-                }
-                const categoryLabel = resolvedCategory === null
-                    ? '—'
-                    : suggestionCategoryLabel(resolvedCategory);
-                const categoryHTML = `<span class="suggestion-category">${escapeSuggestionHtml(categoryLabel)}</span>`;
-                const officialHTML = V5_OFFICIAL_TAG_KEYS.has(tag.en)
-                    ? `<span class="suggestion-official">${settingsText('官方', 'Official')}</span>`
-                    : '';
-                const zhHTML = isChineseLocale
-                    ? `<span class="suggestion-zh${zhText ? '' : ' missing'}">${zhDisplay}</span>`
-                    : '';
-                item.innerHTML = `${iconHTML}${countHTML}${officialHTML}<div class="suggestion-main">${categoryHTML}<span class="suggestion-en">${enText}</span></div>${zhHTML}`;
-                item.dataset.index = String(index);
-                item.addEventListener('mouseenter', () => {
-                    clearTimeout(itemHoverTimer);
-                    showTagDetail(tag, item);
-                    itemHoverTimer = setTimeout(() => {
-                        if (!isPopupActive || tagDetailPointer) return;
-                        isKeyboardNavigation = false;
-                        tagDetailLocked = false;
-                        if (selectedIndex !== index) { selectedIndex = index; updateSelectionUI(); }
-                    }, 120);
-                });
-                item.addEventListener('mouseleave', (event) => {
-                    clearTimeout(itemHoverTimer);
-                    if (tagDetailDocked && tagDetailCard && tagDetailCard.classList.contains('is-open')) {
-                        const cardRect = tagDetailCard.getBoundingClientRect();
-                        const itemRect = item.getBoundingClientRect();
-                        const panelOnRight = cardRect.left >= itemRect.right - 2;
-                        const movedTowardPanel = panelOnRight
-                            ? event.clientX >= itemRect.right - 6
-                            : event.clientX <= itemRect.left + 6;
-                        if (movedTowardPanel) tagDetailLocked = true;
-                    }
-                    scheduleTagDetailHide();
-                });
-                item.addEventListener('mousedown', (e) => {
-                    if (e.button !== 0) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    selectedIndex = index;
-                    updateSelectionUI();
-                    const pressedItem = e.currentTarget;
-                    if (e.ctrlKey) { openWikiPage(tag.en); }
-                    else if (view === 'excluded') {
-                        pressSuggestionItem(pressedItem, () => {
-                            ignoreOutsideUntil = performance.now() + 300;
-                            requestAnimationFrame(() => {
-                                toggleExcluded(tag.en);
-                                updatePopup(lastInput || input, getExcludedItems(), null, '', 'excluded');
-                            });
-                        });
+                const nodeKey = [
+                    tag.en, view, isChineseLocale ? 'zh' : 'en',
+                    favoriteTags.has(tag.en) ? 'f' : '', excludedTags.has(tag.en) ? 'x' : '',
+                    resolvedCategory === null ? '-' : String(resolvedCategory),
+                    countText, zhText,
+                ].join('|');
+                let item = suggestionNodeCache.get(nodeKey);
+                if (!item) {
+                    const enText = escapeSuggestionHtml(tag.en.replace(/_/g, ' '));
+                    const zhDisplay = zhText
+                        ? escapeSuggestionHtml(zhText)
+                        : settingsText('暂无翻译', 'No translation yet');
+                    const countHTML = `<span class="suggestion-count">${countText}</span>`;
+                    let iconHTML;
+                    if (view === 'favorites' || view === 'excluded') {
+                        const removeLabel = view === 'favorites'
+                            ? settingsText('取消收藏', 'Remove from favorites')
+                            : settingsText('取消排除', 'Remove from excluded');
+                        const safeLabel = escapeSuggestionHtml(removeLabel);
+                        iconHTML = `<button type="button" class="suggestion-icon suggestion-remove" data-role="remove" aria-label="${safeLabel}" title="${safeLabel}">−</button>`;
+                    } else if (favoriteTags.has(tag.en)) {
+                        iconHTML = `<span class="suggestion-icon fav-icon">${STAR_SVG}</span>`;
+                    } else if (excludedTags.has(tag.en)) {
+                        iconHTML = `<span class="suggestion-icon excl-icon">${CROSS_SVG}</span>`;
                     } else {
-                        const currentInput = getActiveInputElement() || (lastInput && document.contains(lastInput) ? lastInput : null);
-                        if (currentInput) {
-                            const rangeToRestore = lastKnownRange ? lastKnownRange.cloneRange() : getClonedSelectionRange();
-                            pressSuggestionItem(pressedItem, () => {
-                                if (!popup || !popup.classList.contains('is-open')) return;
-                                currentInput.focus();
-                                requestAnimationFrame(() => insertTag(currentInput, tag.insertName, rangeToRestore));
-                            });
-                        }
+                        iconHTML = '<span class="suggestion-icon"></span>';
                     }
-                });
-                item.addEventListener('contextmenu', (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const currentInput = getActiveInputElement();
-                    if (currentInput) {
-                        const range = getClonedSelectionRange();
-                        if (range && currentInput.contains(range.commonAncestorContainer)) {
-                            lastKnownRange = range;
-                        }
-                    }
-                    showContextMenu(tag.en, e.clientX, e.clientY);
-                });
-                flexContainer.appendChild(item);
+                    const categoryLabel = resolvedCategory === null
+                        ? '—'
+                        : suggestionCategoryLabel(resolvedCategory);
+                    const categoryHTML = `<span class="suggestion-category">${escapeSuggestionHtml(categoryLabel)}</span>`;
+                    const officialHTML = V5_OFFICIAL_TAG_KEYS.has(tag.en)
+                        ? `<span class="suggestion-official">${settingsText('官方', 'Official')}</span>`
+                        : '';
+                    const zhHTML = isChineseLocale
+                        ? `<span class="suggestion-zh${zhText ? '' : ' missing'}">${zhDisplay}</span>`
+                        : '';
+                    item = document.createElement('div');
+                    item.className = 'suggestion-item';
+                    if (resolvedCategory !== null) item.dataset.category = String(resolvedCategory);
+                    item.innerHTML = `${iconHTML}${countHTML}${officialHTML}<div class="suggestion-main">${categoryHTML}<span class="suggestion-en">${enText}</span></div>${zhHTML}`;
+                    suggestionNodeCache.set(nodeKey, item);
+                    if (suggestionNodeCache.size > 600) suggestionNodeCache.clear();
+                }
+                item.classList.remove('selected');
+                item.dataset.index = String(index);
+                item.dataset.name = tag.en;
+                fragment.appendChild(item);
             });
+            flexContainer.appendChild(fragment);
+            hoveredItem = null;
             showPopupAnimated();
             const placement = positionPopup(input);
             if (view === 'suggest' && query && placement) {
                 const neededOrder = placement === 'above' ? 'asc' : 'desc';
                 if (neededOrder !== countOrder) {
-                    updatePopup(input, matches, overrideHint, query, view, neededOrder);
-                    return;
+                    currentCountOrder = neededOrder;
+                    matches = sortMatchesByPriority([...matches], query, neededOrder);
+                    currentMatches = matches;
+                    const byName = new Map();
+                    for (const child of flexContainer.children) {
+                        if (child.dataset && child.dataset.name) byName.set(child.dataset.name, child);
+                    }
+                    const reordered = document.createDocumentFragment();
+                    matches.forEach((item, i) => {
+                        const node = byName.get(item.en);
+                        if (!node) return;
+                        node.dataset.index = String(i);
+                        reordered.appendChild(node);
+                    });
+                    flexContainer.appendChild(reordered);
+                    suggestionRowsCache = null;
                 }
                 const onRight = popup.dataset.naiPopupSide === 'right';
                 const reverseX = placement === 'above' ? onRight : !onRight;
@@ -9406,7 +10260,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             }
             isPopupActive = true;
             selectedIndex = placement === 'above' ? Math.max(0, matches.length - 1) : 0;
-            updateSelectionUI();
+            updateSelectionUI(placement === 'above');
             if (view === 'suggest' && query) scheduleAliasNote(query);
         }
 
@@ -9596,7 +10450,9 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             popup.dataset.viewMode = 'cards';
             popup.addEventListener('scroll', () => hideTagDetail(true), true);
             document.body.appendChild(popup);
-            applyPopupState(readPopupState());
+            const savedState = readPopupState();
+            if (savedState) applyPopupState(savedState);
+            else applyDefaultPopupSize();
             tagDetailDocked = readDetailDockPreference();
             applyDetailDock();
             applyScale();
@@ -9604,20 +10460,28 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         function pressSuggestionItem(item, after) {
             after();
         }
-        function showPopupAnimated() {
+        function showPopupAnimated(input) {
             if (!popup) return;
+            const wasOpen = popup.classList.contains('is-open') && popup.style.display !== 'none';
+            cancelFloatAnim(popup);
             const state = readPopupState();
             if (state) {
-                const width = Math.max(360, Math.min(Number(state.width) || 760, innerWidth - 16));
-                const height = Math.max(220, Math.min(Number(state.height) || 420, innerHeight - 16));
+                const width = Math.max(POPUP_MIN_W, Math.min(Number(state.width) || POPUP_BASE_W, innerWidth - 16));
+                const height = Math.max(POPUP_MIN_H, Math.min(Number(state.height) || POPUP_BASE_H, innerHeight - 16));
                 popup.style.width = `${Math.round(width)}px`;
                 popup.style.height = `${Math.round(height)}px`;
+                popup.dataset.autoSized = state.autoSized ? '1' : '';
+            } else {
+                applyDefaultPopupSize();
             }
-            popup.classList.remove('is-closing');
             popup.style.pointerEvents = '';
             popup.classList.add('is-open');
             popup.style.display = 'flex';
             applyScale();
+            if (!wasOpen) {
+                positionPopup(input || lastInput);
+                beginFloatOpen(popup, promptCaretOrigin());
+            }
             syncDockedDetailPanel();
             updateSuggestionColumns();
         }
@@ -9631,9 +10495,20 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             hideTagDetail(true);
             persistPopupState();
             if (popup) {
-                popup.classList.remove('is-open', 'is-closing');
-                popup.style.display = 'none';
-                popup.style.pointerEvents = '';
+                const wasVisible = popup.classList.contains('is-open') && popup.style.display !== 'none';
+                popup.classList.remove('is-open', 'is-anim-in');
+                const finalize = () => {
+                    if (!popup || popup.classList.contains('is-open')) return;
+                    popup.classList.remove('is-closing');
+                    popup.style.display = 'none';
+                    popup.style.pointerEvents = '';
+                };
+                if (immediate || !wasVisible) {
+                    cancelFloatAnim(popup);
+                    finalize();
+                } else {
+                    beginFloatClose(popup, finalize, promptCaretOrigin());
+                }
             }
             syncDockedDetailPanel();
             hideContextMenu();
@@ -9703,6 +10578,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 return locked.placement;
             }
             const caret = getCaretAnchorRect(input);
+            if (popup) popup.__naiCaretRect = caret;
             const width = Math.min(popup.offsetWidth || 760, innerWidth - 16);
             const height = popup.offsetHeight || 420;
             const gap = 6;
@@ -9752,11 +10628,23 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             list.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
         }
 
-        function updateSelectionUI() {
+        function updateSelectionUI(scrollToSelected = false) {
+            if (!popup) return;
             const items = popup.querySelectorAll('.suggestion-item');
-            items.forEach((item, index) => item.classList.toggle('selected', index === selectedIndex));
-            const selectedEl = popup.querySelector('.selected');
-            if (selectedEl) selectedEl.scrollIntoView({ block: 'nearest' });
+            const selectedEl = items[selectedIndex] || null;
+            if (lastSelectedItem && lastSelectedItem !== selectedEl) lastSelectedItem.classList.remove('selected');
+            if (selectedEl) selectedEl.classList.add('selected');
+            lastSelectedItem = selectedEl;
+            if (scrollToSelected && selectedEl) {
+                const wrap = popup.querySelector('.suggestion-scroll-wrapper');
+                if (wrap) {
+                    const wr = wrap.getBoundingClientRect();
+                    const nr = selectedEl.getBoundingClientRect();
+                    if (nr.top < wr.top + 2 || nr.bottom > wr.bottom - 2) {
+                        selectedEl.scrollIntoView({ block: 'nearest' });
+                    }
+                }
+            }
             if (tagDetailDocked && tagDetailCard && tagDetailCard.classList.contains('is-open') && !tagDetailLocked) {
                 const tag = selectedIndex >= 0 ? currentMatches[selectedIndex] : null;
                 if (tag && tagDetailCard.dataset.tag !== tag.en) {
@@ -9768,6 +10656,10 @@ globalThis.NAI_ZH_DICT = Object.freeze({
         }
         function getSuggestionRows() {
             const items = popup ? [...popup.querySelectorAll('.suggestion-item')] : [];
+            if (suggestionRowsCache && suggestionRowsCache.count === items.length
+                && suggestionRowsCache.nodes.every((node) => node.isConnected)) {
+                return suggestionRowsCache.result;
+            }
             const rows = [];
             for (const item of items) {
                 const top = item.offsetTop;
@@ -9780,7 +10672,9 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             }
             rows.sort((a, b) => a.top - b.top);
             for (const row of rows) row.items.sort((a, b) => a.offsetLeft - b.offsetLeft);
-            return { items, rows };
+            const result = { items, rows };
+            suggestionRowsCache = { count: items.length, nodes: items, result };
+            return result;
         }
 
         function navigateSuggestion(key) {
@@ -9816,7 +10710,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             const targetIndex = items.indexOf(target);
             if (targetIndex < 0 || targetIndex === selectedIndex) return;
             selectedIndex = targetIndex;
-            updateSelectionUI();
+            updateSelectionUI(true);
         }
         function saveSelection() {
             const selection = window.getSelection();
@@ -9933,7 +10827,16 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             if (performance.now() < ignoreOutsideUntil) return;
             if (contextMenu && !contextMenu.contains(e.target)) { hideContextMenu(); }
             const input = getActiveInputElement();
-            const clickedInPopup = popup && popup.contains(e.target);
+            const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+            const fromPopup = path.some((node) => node && node.nodeType === 1 && (
+                node === popup
+                || (typeof node.classList === 'object' && (
+                    node.classList.contains('autocomplete-container')
+                    || node.classList.contains('suggestion-tab')
+                    || node.classList.contains('suggestion-item')
+                ))
+            ));
+            const clickedInPopup = !!popup && (popup.contains(e.target) || fromPopup);
             const clickedInInput = input && input.contains(e.target);
             const clickedInContext = contextMenu && contextMenu.contains(e.target);
             const clickedInDetail = tagDetailCard && tagDetailCard.contains(e.target);
@@ -9945,6 +10848,7 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             loadRemoteTranslations();
             naiZhSetEnabled(currentLocale === 'zh', { silent: true });
             try { applyPageZoom(); } catch (_) { }
+            try { initFontSync(); } catch (_) { }
             [400, 1200, 2600].forEach((delay) => {
                 setTimeout(() => { try { applyPageZoom(); } catch (_) { } }, delay);
             });
@@ -9963,6 +10867,19 @@ globalThis.NAI_ZH_DICT = Object.freeze({
             document.addEventListener('focusin', rememberPromptContainer, true);
             document.addEventListener('mousedown', rememberPromptContainer, true);
             document.addEventListener('keydown', handleKeydown, true);
+            document.addEventListener('mousedown', (event) => {
+                const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+                if (path.some((node) => node && node.nodeType === 1 && (
+                    node === popup
+                    || (typeof node.classList === 'object' && (
+                        node.classList.contains('autocomplete-container')
+                        || node.classList.contains('suggestion-tab')
+                        || node.classList.contains('suggestion-item')
+                    ))
+                ))) {
+                    ignoreOutsideUntil = performance.now() + 400;
+                }
+            }, true);
             document.addEventListener('mousedown', handleClickOutside);
             document.addEventListener('keyup', saveSelection);
             document.addEventListener('mouseup', saveSelection);
@@ -9972,11 +10889,30 @@ globalThis.NAI_ZH_DICT = Object.freeze({
                 if (resizeFrame) return;
                 resizeFrame = requestAnimationFrame(() => {
                     resizeFrame = 0;
+                    if (popup && popup.dataset.autoSized === '1') {
+                        applyDefaultPopupSize();
+                        if (popup.classList.contains('is-open')) positionPopup(lastInput);
+                    }
                     if (popup && popup.classList.contains('is-open')) updateSuggestionColumns();
                     applyScale();
+                    try { nativeFontPx = readNativeFontPx(); applyMenuFontUnit(); } catch (_) { }
+                    try { fitReversePanelToContent(); } catch (_) { }
+                    placeFloatingPanels();
                 });
             });
             try { PromptCategoryColors.init(); } catch (_) { }
+            document.addEventListener('nai-history-manager-close', () => {
+                if (activeFeature === 'history' && !(globalThis.__NAI_SESSION_VIEWER__?.isOpen?.())) {
+                    activeFeature = null;
+                    syncHeaderMenuActive();
+                }
+            });
+            document.addEventListener('nai-history-manager-open', () => {
+                if (activeFeature !== 'history') {
+                    activeFeature = 'history';
+                    syncHeaderMenuActive();
+                }
+            });
         }
         function openFavorites() {
             const input = getActiveInputElement() || (lastInput && document.contains(lastInput) ? lastInput : null);
@@ -10723,6 +11659,91 @@ function initImageNavigation() {
         '[data-nai-zh-skip]'
     ].join(', ');
     const INTERACTIVE_SELECTOR = 'input, textarea, select, button, a, [contenteditable="true"]';
+    const DRAW_TOOL_RE = /(draw\s*[-_]?\s*mask|erase\s*[-_]?\s*mask|brush|scribble|sketch|paint(?:ing)?|画笔|笔刷|绘制|擦除|涂抹)/i;
+    const DRAW_CONTEXT_RE = /(inpaint|mask|蒙版|重绘)/i;
+    const ACTIVE_RE = /(^|\s)(active|selected|is-active|is-selected|on)(\s|$)/i;
+
+    function elementHints(el) {
+        if (!el || el.nodeType !== 1) return '';
+        const bits = [];
+        for (const attr of ['aria-label', 'title', 'data-testid', 'id', 'placeholder', 'name']) {
+            const v = el.getAttribute && el.getAttribute(attr);
+            if (v) bits.push(v);
+        }
+        if (typeof el.className === 'string') bits.push(el.className);
+        if (!el.children.length) bits.push(el.textContent || '');
+        return bits.join(' ');
+    }
+
+    function isVisibleElement(el) {
+        if (!el || el.nodeType !== 1) return false;
+        try {
+            const r = el.getBoundingClientRect();
+            if (r.width < 1 || r.height < 1) return false;
+            const cs = getComputedStyle(el);
+            return cs.visibility !== 'hidden' && cs.display !== 'none' && parseFloat(cs.opacity) > 0;
+        } catch (_) { return true; }
+    }
+
+    function isActiveTool(el) {
+        if (!el || el.nodeType !== 1) return false;
+        const cls = typeof el.className === 'string' ? el.className : '';
+        return el.getAttribute('aria-pressed') === 'true'
+            || el.getAttribute('aria-checked') === 'true'
+            || el.getAttribute('data-active') === 'true'
+            || el.getAttribute('data-state') === 'on'
+            || ACTIVE_RE.test(cls);
+    }
+
+    function hasActiveBrushNear(canvas) {
+        try {
+            const r = canvas.getBoundingClientRect();
+            const controls = document.querySelectorAll('button,[role="button"],[aria-pressed],[data-active],label');
+            for (const c of controls) {
+                if (!isVisibleElement(c) || !isActiveTool(c) || !DRAW_TOOL_RE.test(elementHints(c))) continue;
+                const cr = c.getBoundingClientRect();
+                const cx = cr.left + cr.width / 2;
+                const cy = cr.top + cr.height / 2;
+                const dx = Math.max(0, cx - r.right, r.left - cx);
+                const dy = Math.max(0, cy - r.bottom, r.top - cy);
+                if (dx <= 100 && dy <= 100) return true;
+            }
+        } catch (_) { }
+        return false;
+    }
+
+    function isDrawingTarget(target, event, hitStack) {
+        try {
+            if (/(^|\/)(inpaint|inpainting)($|[/?#])/i.test(location.pathname + location.search)) return true;
+            const stack = [];
+            for (let el = target; el && el.nodeType === 1 && stack.length < 10; el = el.parentElement) stack.push(el);
+            try {
+                const hits = hitStack || document.elementsFromPoint(event.clientX, event.clientY);
+                for (const el of hits) {
+                    if (el && el.nodeType === 1 && !stack.includes(el)) stack.push(el);
+                }
+            } catch (_) { }
+            for (const el of stack) {
+                let cur = '';
+                try {
+                    const r = el.getBoundingClientRect();
+                    if (r.width < 1 || r.height < 1) continue;
+                    const cs = getComputedStyle(el);
+                    if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) <= 0) continue;
+                    cur = (cs.cursor || '').toLowerCase();
+                } catch (_) { }
+                const tag = el.tagName;
+                const hints = elementHints(el);
+                if (/^(crosshair|cell)$/.test(cur)) return true;
+                if ((cur === 'none' || cur.includes('url(')) && (tag === 'CANVAS' || tag === 'SVG' || DRAW_TOOL_RE.test(hints))) return true;
+                if (DRAW_TOOL_RE.test(hints) && isActiveTool(el)) return true;
+                if (tag === 'CANVAS' || tag === 'SVG') {
+                    if (DRAW_CONTEXT_RE.test(hints) || hasActiveBrushNear(el)) return true;
+                }
+            }
+        } catch (_) { }
+        return false;
+    }
 
     function isHelperTarget(target) {
         if (!target || target.nodeType !== 1) return false;
@@ -10733,12 +11754,12 @@ function initImageNavigation() {
         return false;
     }
 
-    function isImageArea(target, event) {
+    function isImageArea(target, event, hitStack) {
         if (!target || target.nodeType !== 1) return false;
         if (isHelperTarget(target)) return false;
         if (target.closest('canvas, img, svg')) return true;
         try {
-            const stack = document.elementsFromPoint(event.clientX, event.clientY);
+            const stack = hitStack || document.elementsFromPoint(event.clientX, event.clientY);
             for (const el of stack) {
                 if (el === target || isHelperTarget(el)) continue;
                 if (el.closest('canvas, img, svg')) return true;
@@ -10760,13 +11781,22 @@ function initImageNavigation() {
         } catch (_) { }
     }
 
+    function readHitStack(event) {
+        try { return document.elementsFromPoint(event.clientX, event.clientY); } catch (_) { return []; }
+    }
+
     function onWheel(event) {
-        if (event.ctrlKey || !isImageArea(event.target, event)) return;
+        if (event.ctrlKey) return;
+        const hits = readHitStack(event);
+        if (isDrawingTarget(event.target, event, hits) || !isImageArea(event.target, event, hits)) return;
         setEventProp(event, 'ctrlKey', true);
     }
 
     function onPointerDown(event) {
-        if (event.button !== 0 || !isImageArea(event.target, event)) return;
+        if (event.button !== 0) return;
+        const hits = readHitStack(event);
+        if (isDrawingTarget(event.target, event, hits) || !isImageArea(event.target, event, hits)) return;
+        try { Object.defineProperty(event, '__naiRawButton', { value: event.button, configurable: true }); } catch (_) { }
         state.leftPan = true;
         setEventProp(event, 'button', 1);
         setEventProp(event, 'buttons', 4);

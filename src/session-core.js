@@ -2,16 +2,25 @@ globalThis.SessionTool = (() => {
   const HIST_DB = 'generated-image-history';
   const IMG_DB = 'generated-images';
 
+  const uiZh = () => {
+    try { return (globalThis.__NAI_UI_LOCALE__?.() || document.documentElement.dataset.naiLocale || 'en') !== 'en'; }
+    catch (_) { return false; }
+  };
+  const coreText = (zh, en) => uiZh() ? zh : en;
+
   const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
   const done = (tx) => new Promise((res, rej) => {
     tx.oncomplete = () => res();
     tx.onerror = () => rej(tx.error);
-    tx.onabort = () => rej(tx.error || new Error('事务已中止'));
+    tx.onabort = () => rej(tx.error || new Error(coreText('事务已中止', 'Transaction aborted')));
   });
 
   async function openDb(name) {
     const dbs = await indexedDB.databases();
-    if (!dbs.some((d) => d.name === name)) throw new Error(`未找到 IndexedDB "${name}"（请先打开一次 NovelAI 的图像生成页面）`);
+    if (!dbs.some((d) => d.name === name)) throw new Error(coreText(
+      `未找到 IndexedDB "${name}"（请先打开一次 NovelAI 的图像生成页面）`,
+      `IndexedDB "${name}" not found. Open the NovelAI image generation page once first.`
+    ));
     return req(indexedDB.open(name));
   }
   const prefixRange = (id) => IDBKeyRange.bound(id + ':', id + ':' + String.fromCharCode(0xffff));
@@ -43,7 +52,7 @@ globalThis.SessionTool = (() => {
       groups = gkeys.map((k, i) => [String(k).slice(id.length + 1), gvals[i]]);
       boards = await req(tx.objectStore('history-boards').get(id));
     } finally { hdb.close(); }
-    if (!meta) throw new Error('未找到历史记录：' + id);
+    if (!meta) throw new Error(coreText('未找到历史记录：', 'Session not found: ') + id);
     const idb = await openDb(IMG_DB);
     let images;
     try {
@@ -52,7 +61,10 @@ globalThis.SessionTool = (() => {
       const ivals = await req(st.getAll(prefixRange(id)));
       images = ikeys.map((k, i) => [String(k).slice(id.length + 1), ivals[i]]);
     } finally { idb.close(); }
-    for (const [iid, v] of images) if (!(v instanceof Blob)) throw new Error(`图像 ${iid} 不是 Blob 对象 (${Object.prototype.toString.call(v)})`);
+    for (const [iid, v] of images) if (!(v instanceof Blob)) throw new Error(coreText(
+      `图像 ${iid} 不是 Blob 对象 (${Object.prototype.toString.call(v)})`,
+      `Image ${iid} is not a Blob (${Object.prototype.toString.call(v)})`
+    ));
     return { meta, groups, boards, images };
   }
 
@@ -106,8 +118,15 @@ globalThis.SessionTool = (() => {
   const QUOTA_KEY = 'nsm-quota-bytes';
   const fmtBytes = (b) => (b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(b >= 1e8 ? 0 : 1) + ' MB');
   const displayName = (name) => {
-    const raw = String(name || 'History').replace(/\s*\((副本|导入)\)$/, '（$1）');
-    return raw === 'History' ? '历史记录' : raw.replace(/^History\b/, '历史记录');
+    const raw = String(name || 'History');
+    const m = raw.match(/^\s*(History|历史记录)(?:\s*[（(](副本|导入|Copy|Imported)[）)])?\s*$/);
+    if (!m) return raw;
+    const base = coreText('历史记录', 'History');
+    if (!m[2]) return base;
+    const copy = /副本|Copy/.test(m[2]);
+    return base + (uiZh()
+      ? (copy ? '（副本）' : '（导入）')
+      : (copy ? ' (Copy)' : ' (Imported)'));
   };
 
   async function imageUsage() {
@@ -142,7 +161,10 @@ globalThis.SessionTool = (() => {
   async function assertRoom(extra, what) {
     const q = await quotaInfo();
     if (q.used + extra > q.quota) {
-      const e = new Error(`${what}失败：上限为 ${fmtBytes(q.quota)}，当前已用 ${fmtBytes(q.used)} ＋ 本次新增 ${fmtBytes(extra)} = ${fmtBytes(q.used + extra)}。请删除不需要的历史记录，或提高上限。`);
+      const e = new Error(coreText(
+        `${what}失败：上限为 ${fmtBytes(q.quota)}，当前已用 ${fmtBytes(q.used)} ＋ 本次新增 ${fmtBytes(extra)} = ${fmtBytes(q.used + extra)}。请删除不需要的历史记录，或提高上限。`,
+        `${what} failed: limit ${fmtBytes(q.quota)}, used ${fmtBytes(q.used)} + this ${fmtBytes(extra)} = ${fmtBytes(q.used + extra)}. Remove old sessions or raise the limit.`
+      ));
       e.code = 'QUOTA';
       throw e;
     }
@@ -152,9 +174,9 @@ globalThis.SessionTool = (() => {
 
   async function duplicateSession(id) {
     const data = await readSession(id);
-    await assertRoom(sumBlobs(data.images), '复制');
+    await assertRoom(sumBlobs(data.images), coreText('复制', 'Copy'));
     const newId = crypto.randomUUID();
-    await writeSession(newId, data, displayName(data.meta.name) + '（副本）');
+    await writeSession(newId, data, displayName(data.meta.name) + coreText('（副本）', ' (Copy)'));
     return newId;
   }
 
@@ -162,7 +184,7 @@ globalThis.SessionTool = (() => {
     if (v instanceof Date) return { $date: v.toISOString() };
     if (Array.isArray(v)) return v.map(enc);
     if (v && typeof v === 'object') {
-      if (v instanceof Blob || v instanceof ArrayBuffer) throw new Error('包含无法转换为 JSON 的值（Blob/ArrayBuffer）');
+      if (v instanceof Blob || v instanceof ArrayBuffer) throw new Error(coreText('包含无法转换为 JSON 的值（Blob/ArrayBuffer）', 'Value cannot be converted to JSON (Blob/ArrayBuffer)'));
       return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)]));
     }
     return v;
@@ -214,12 +236,12 @@ globalThis.SessionTool = (() => {
     const dv = new DataView(buf), u8 = new Uint8Array(buf);
     let e = -1;
     for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
-    if (e < 0) throw new Error('无法作为 ZIP 文件读取');
+    if (e < 0) throw new Error(coreText('无法作为 ZIP 文件读取', 'Not a readable ZIP file'));
     const count = dv.getUint16(e + 10, true);
     let p = dv.getUint32(e + 16, true);
     const out = new Map();
     for (let i = 0; i < count; i++) {
-      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('ZIP 的目录信息已损坏');
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error(coreText('ZIP 的目录信息已损坏', 'ZIP central directory is damaged'));
       const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
       const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
       const lo = dv.getUint32(p + 42, true);
@@ -227,7 +249,7 @@ globalThis.SessionTool = (() => {
       const start = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
       let data = u8.subarray(start, start + csize);
       if (method === 8) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-      else if (method !== 0) throw new Error('不支持的压缩方式：' + method);
+      else if (method !== 0) throw new Error(coreText('不支持的压缩方式：', 'Unsupported compression method: ') + method);
       out.set(name, data);
       p += 46 + nl + xl + cl;
     }
@@ -254,18 +276,18 @@ globalThis.SessionTool = (() => {
   async function importSessionZip(file) {
     const files = await zipRead(await file.arrayBuffer());
     const j = files.get('session.json');
-    if (!j) throw new Error('未包含 session.json');
+    if (!j) throw new Error(coreText('未包含 session.json', 'session.json is missing'));
     const doc = JSON.parse(new TextDecoder().decode(j));
-    if (doc.format !== 'novelai-session-tool/1') throw new Error('这不是本工具导出的 ZIP');
+    if (doc.format !== 'novelai-session-tool/1') throw new Error(coreText('这不是本工具导出的 ZIP', 'This ZIP was not exported by this tool'));
     const images = doc.images.map((m) => {
       const bytes = files.get(m.file);
-      if (!bytes) throw new Error('缺少图像：' + m.file);
+      if (!bytes) throw new Error(coreText('缺少图像：', 'Missing image: ') + m.file);
       return [m.id, new Blob([bytes], { type: m.type })];
     });
     const data = { meta: dec(doc.meta), groups: doc.groups.map(([g, v]) => [g, dec(v)]), boards: dec(doc.boards), images };
-    await assertRoom(sumBlobs(images), '导入');
+    await assertRoom(sumBlobs(images), coreText('导入', 'Import'));
     const newId = crypto.randomUUID();
-    await writeSession(newId, data, displayName(data.meta.name) + '（导入）');
+    await writeSession(newId, data, displayName(data.meta.name) + coreText('（导入）', ' (Imported)'));
     return newId;
   }
 

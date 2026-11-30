@@ -26,7 +26,6 @@ function collectCssTemplates(node, acc) {
   }
 }
 
-// 构建前自检：CSS 压缩不得改变选择器语义（尤其是 ] 后的后代选择器空格）
 function assertCssSelectorsIntact(raw, label) {
   const templates = [];
   try {

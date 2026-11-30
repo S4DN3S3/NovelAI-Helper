@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "NovelAI Helper · 绘图增强助手",
-  "version": "1.6",
-  "description": "NovelAI Helper 是一款集界面汉化、智能标签联想、提示词编辑辅助、悬浮球设置与历史会话查看于一体的 NovelAI 增强工具。",
+  "version": "1.7",
+  "description": "为 NovelAI 提供界面汉化、标签联想与提示词辅助、图片反推、历史管理及悬浮球设置的一站式绘图增强。",
   "minimum_chrome_version": "105",
   "icons": {
     "16": "icons/icon16.png",

@@ -47,8 +47,6 @@ export const TERSER_OPTIONS = {
 
 export function minifyCss(css) {
   const NO_SPACE_BEFORE = '{}[],;>';
-  // 注意：']' 后面若跟空格，语义是后代选择器（.a[x] .b），绝不能删除；
-  // 只有 '{' '}' ';' ',' '>' 之后才能安全地去掉空格。
   const NO_SPACE_AFTER = '{};>';
   let out = '';
   let i = 0;

@@ -6,7 +6,7 @@ import { minifyCode } from './minify.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const userscriptPath = path.join(root, 'userscript/NovelAI-Helper.user.js');
-const version = '1.6';
+const version = '1.7';
 
 const HEADER_END = '// ==/UserScript==';
 const FOOTER_MARKER = '/* Third-party components:';

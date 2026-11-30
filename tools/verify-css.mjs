@@ -55,7 +55,6 @@ function normalizeSelector(selector) {
 }
 
 function normalizeValue(value) {
-  // 去掉逗号与括号两侧的空格（无语义），保留 calc() 内运算符空格与引号内空格
   let out = '';
   let quote = null;
   for (let i = 0; i < value.length; i += 1) {
@@ -123,7 +122,6 @@ function parseRules(css, prefix = '') {
     const body = css.slice(open + 1, j - 1);
     const trimmedSelector = selector.trim();
     if (trimmedSelector.startsWith('@')) {
-      // 嵌套 at-rule：递归展开内部规则，保证 @media 里的后代选择器也被校验
       const inner = parseRules(body, `${prefix}${trimmedSelector} `);
       if (inner.length) {
         rules.push(...inner);

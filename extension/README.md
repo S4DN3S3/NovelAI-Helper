@@ -1,5 +1,7 @@
 # NovelAI Helper · 绘图增强助手
 
+为 NovelAI 提供界面汉化、标签联想与提示词辅助、图片反推、历史管理及悬浮球设置的一站式绘图增强工具。
+
 [中文](#中文) | [English](#english)
 
 <a id="中文"></a>
@@ -34,7 +36,7 @@
 
 ## 版本 / 作者 / 许可
 
-- 版本：1.6
+- 版本：1.7
 - 作者：Hayasakai
 - 许可：MIT
 
@@ -43,6 +45,8 @@
 <a id="english"></a>
 
 ## Features
+
+All-in-one NovelAI enhancement: smart tag suggestions, prompt tools, image tagging, session history and a floating control ball.
 
 - **Floating settings ball**: Draggable, snaps to the screen edge, remembers its position, and matches the site theme. Switch the interface language, zoom the page (50%–200%), auto-format prompts, and clean up duplicates.
 - **Tag suggestions**: A popup while you type, with typo correction, synonym matching, and relevance ranking. Shown in four columns (type, tag, translation, popularity); the translation column is hidden in English mode. Three CDN fallbacks and alias search are supported.
@@ -69,6 +73,6 @@ Install Tampermonkey or Violentmonkey, then install from [GreasyFork](https://gr
 
 ## Version / Author / License
 
-- Version: 1.6
+- Version: 1.7
 - Author: Hayasakai
 - License: MIT

@@ -90,20 +90,21 @@ footer{padding:10px 14px;color:var(--sv-muted);font-size:12px}
   const pad = (n) => String(n).padStart(2, '0');
   const first = (...xs) => xs.find((x) => x !== undefined && x !== null && x !== '' && x !== '<Undefined>');
 
-  function prettyModel(value) {
+  function prettyModel(value, zh) {
     const raw = String(value || '');
     if (!raw) return '';
     const lower = raw.toLowerCase();
+    const t = (a, b) => zh ? a : b;
     let label = raw;
-    if (/v5.*turbo/.test(lower)) label = 'NovelAI Diffusion V5 完整 Turbo';
-    else if (/v5.*full/.test(lower)) label = 'NovelAI Diffusion V5 完整';
-    else if (/v5.*curated/.test(lower)) label = 'NovelAI Diffusion V5 精选';
-    else if (/v4[.]?5.*full/.test(lower)) label = 'NovelAI Diffusion V4.5 完整';
-    else if (/v4[.]?5.*curated/.test(lower)) label = 'NovelAI Diffusion V4.5 精选';
-    else if (/v4.*full/.test(lower)) label = 'NovelAI Diffusion V4 完整';
-    else if (/v4.*curated/.test(lower)) label = 'NovelAI Diffusion V4 精选';
-    else if (/v3.*(full|furry)/.test(lower)) label = 'NovelAI Diffusion V3 兽人';
-    else if (/v3/.test(lower)) label = 'NovelAI Diffusion V3 动漫';
+    if (/v5.*turbo/.test(lower)) label = t('NovelAI Diffusion V5 完整 Turbo', 'NovelAI Diffusion V5 Full Turbo');
+    else if (/v5.*full/.test(lower)) label = t('NovelAI Diffusion V5 完整', 'NovelAI Diffusion V5 Full');
+    else if (/v5.*curated/.test(lower)) label = t('NovelAI Diffusion V5 精选', 'NovelAI Diffusion V5 Curated');
+    else if (/v4[.]?5.*full/.test(lower)) label = t('NovelAI Diffusion V4.5 完整', 'NovelAI Diffusion V4.5 Full');
+    else if (/v4[.]?5.*curated/.test(lower)) label = t('NovelAI Diffusion V4.5 精选', 'NovelAI Diffusion V4.5 Curated');
+    else if (/v4.*full/.test(lower)) label = t('NovelAI Diffusion V4 完整', 'NovelAI Diffusion V4 Full');
+    else if (/v4.*curated/.test(lower)) label = t('NovelAI Diffusion V4 精选', 'NovelAI Diffusion V4 Curated');
+    else if (/v3.*(full|furry)/.test(lower)) label = t('NovelAI Diffusion V3 兽人', 'NovelAI Diffusion V3 Furry');
+    else if (/v3/.test(lower)) label = t('NovelAI Diffusion V3 动漫', 'NovelAI Diffusion V3 Anime');
     return label === raw ? raw : `${label} (${raw})`;
   }
 
@@ -133,7 +134,7 @@ footer{padding:10px 14px;color:var(--sv-muted);font-size:12px}
     return null;
   }
 
-  async function buildItems(data, urls) {
+  async function buildItems(data, urls, zh) {
     const blobs = new Map(data.images);
     const byId = new Map(data.groups);
     const order = data.meta.groupOrder || [];
@@ -152,7 +153,7 @@ footer{padding:10px 14px;color:var(--sv-muted);font-size:12px}
         if (blob) { url = URL.createObjectURL(blob); urls.push(url); }
         const modelRaw = first(p.model) || '';
         items.push({
-          iid, url, time: toDate(im.genDateTime), modelLabel: prettyModel(modelRaw),
+          iid, url, time: toDate(im.genDateTime), modelLabel: prettyModel(modelRaw, zh),
           thumb: typeof im.thumbnail === 'string' && im.thumbnail.startsWith('data:image/') ? im.thumbnail : '',
           prompt: first(m && m.prompt, p.prompt) || '', negative: first(m && m.uc, p.negPrompt, pp.uc) || '', chars,
           seed: first(m && m.seed, p.seed) ?? '', model: modelRaw,
@@ -167,15 +168,32 @@ footer{padding:10px 14px;color:var(--sv-muted);font-size:12px}
     return items;
   }
 
-  const sessionName = (name) => {
-    const raw = String(name || 'History').replace(/\s*\((副本|导入)\)$/, '（$1）');
-    return raw === 'History' ? '历史记录' : raw.replace(/^History\b/, '历史记录');
+  const sessionName = (name, zh) => {
+    const raw = String(name || 'History');
+    const m = raw.match(/^\s*(History|历史记录)(?:\s*[（(](副本|导入|Copy|Imported)[）)])?\s*$/);
+    if (!m) return raw;
+    const base = zh ? '历史记录' : 'History';
+    if (!m[2]) return base;
+    const copy = /副本|Copy/.test(m[2]);
+    return base + (zh
+      ? (copy ? '（副本）' : '（导入）')
+      : (copy ? ' (Copy)' : ' (Imported)'));
   };
 
-  async function open(w, data) {
+  async function open(w, data, opts = {}) {
+    let zh = false;
+    try {
+      const raw = (opts && opts.locale)
+        || (typeof w.__NAI_UI_LOCALE__ === 'function' ? w.__NAI_UI_LOCALE__() : '')
+        || w.document.documentElement.dataset.naiLocale
+        || 'en';
+      zh = raw !== 'en';
+    } catch (_) { }
+    const L = (a, b) => zh ? a : b;
+    try { w.__naiViewerDispose?.(); } catch (_) { }
     const d = w.document;
     const urls = [];
-    const items = await buildItems(data, urls);
+    const items = await buildItems(data, urls, zh);
     const el = (tag, props = {}, ...kids) => {
       const e = d.createElement(tag);
       for (const [k, v] of Object.entries(props)) { if (k === 'text') e.textContent = v; else e[k] = v; }
@@ -184,33 +202,37 @@ footer{padding:10px 14px;color:var(--sv-muted);font-size:12px}
     };
     d.head.textContent = ''; d.body.textContent = '';
     d.head.append(el('meta', { charset: 'utf-8' }), el('style', { textContent: CSS + `\n:root{${readViewerTheme()}}` }));
-    const sessionTitle = sessionName(data.meta.name);
-    d.title = `${sessionTitle} 列表（${items.length} 张）`;
+    const sessionTitle = sessionName(data.meta.name, zh);
+    const savedTime = fmtTime(toDate(data.meta.lastSavedAt));
+    d.title = zh ? `${sessionTitle} 列表（${items.length} 张）` : `${sessionTitle} — List (${items.length} images)`;
 
+    const requested = opts && opts.embed && opts.controls;
+    const embedded = !!(requested && requested.search && requested.sort && requested.sizeIn && requested.count);
     const grid = el('div', { id: 'grid' });
-    const search = el('input', { type: 'search', placeholder: '按提示词、种子筛选', size: 24 });
-    const sizeIn = el('input', { type: 'range', min: 120, max: 520, value: 220, title: '缩略图大小' });
-    const sort = el('select', {}, el('option', { value: 'asc', text: '由旧到新' }), el('option', { value: 'desc', text: '由新到旧' }));
-    const count = el('span', { text: `${items.length} 张` });
+    const search = embedded ? requested.search : el('input', { type: 'search', placeholder: L('按提示词、种子筛选', 'Filter by prompt or seed'), size: 24 });
+    const sizeIn = embedded ? requested.sizeIn : el('input', { type: 'range', min: 120, max: 520, value: 220, title: L('缩略图大小', 'Thumbnail size') });
+    const sort = embedded ? requested.sort : el('select', {}, el('option', { value: 'asc', text: L('由旧到新', 'Oldest first') }), el('option', { value: 'desc', text: L('由新到旧', 'Newest first') }));
+    const count = embedded ? requested.count : el('span', { text: `${items.length} ${L('张', 'images')}` });
     d.body.append(
-      el('header', {}, el('h1', { text: `${sessionTitle} — ${fmtTime(toDate(data.meta.lastSavedAt))}` }), search, sort, sizeIn, count),
+      ...(embedded ? [] : [el('header', {}, el('h1', { text: `${sessionTitle} — ${savedTime}` }), search, sort, sizeIn, count)]),
       grid,
-      el('footer', { text: '本标签页中的图像只有在原 NovelAI 标签页保持打开时才能显示。关闭或重新加载原标签页后，这些图像将无法显示。' }),
+      el('footer', { text: L('本标签页中的图像只有在原 NovelAI 标签页保持打开时才能显示。关闭或重新加载原标签页后，这些图像将无法显示。', 'Images here only load while the original NovelAI tab stays open. Closing or reloading that tab stops them from loading.') }),
     );
+    try { opts?.onMeta?.({ title: d.title, time: savedTime, count: items.length }); } catch (_) { }
 
     const cards = items.map((it, i) => {
       const cap = `#${it.no}  ${fmtTime(it.time)}  seed ${it.seed}`;
       const media = it.url || it.thumb
         ? el('img', { src: it.url || it.thumb, loading: 'lazy', decoding: 'async', alt: `#${it.no}` })
-        : el('div', { className: 'ph', text: '无图像' });
-      const fig = el('figure', { title: it.prompt }, media, el('figcaption', { text: it.url ? cap : cap + '（无原图）' }));
+        : el('div', { className: 'ph', text: L('无图像', 'No image') });
+      const fig = el('figure', { title: it.prompt }, media, el('figcaption', { text: it.url ? cap : cap + L('（无原图）', ' (thumbnail only)') }));
       fig.dataset.q = [it.prompt, it.negative, it.seed, it.model, ...it.chars].join('\n').toLowerCase();
       fig.addEventListener('click', () => show(i));
       return fig;
     });
     grid.append(...cards);
 
-    const lbImg = el('img'); const nav = (id, t, dir) => { const b = el('button', { id, className: 'nav', text: t, title: dir < 0 ? '上一张 (←)' : '下一张 (→)' }); b.addEventListener('click', (e) => { e.stopPropagation(); step(dir); }); return b; };
+    const lbImg = el('img'); const nav = (id, t, dir) => { const b = el('button', { id, className: 'nav', text: t, title: dir < 0 ? L('上一张 (←)', 'Previous (←)') : L('下一张 (→)', 'Next (→)') }); b.addEventListener('click', (e) => { e.stopPropagation(); step(dir); }); return b; };
     const lbWrap = el('div', { id: 'lbimg' }, nav('lbprev', '◀', -1), lbImg, nav('lbnext', '▶', 1));
     const info = el('div', { id: 'info' });
     const lb = el('div', { id: 'lb' }, lbWrap, info);
@@ -227,8 +249,8 @@ footer{padding:10px 14px;color:var(--sv-muted);font-size:12px}
       const t = el('textarea', { value: text }); d.body.append(t); t.select(); try { d.execCommand('copy'); } catch (_) { } t.remove();
     };
     const section = (label, text) => {
-      const btn = el('button', { text: '复制' });
-      btn.addEventListener('click', async () => { await copy(text); btn.textContent = '已复制'; setTimeout(() => { btn.textContent = '复制'; }, 800); });
+      const btn = el('button', { text: L('复制', 'Copy') });
+      btn.addEventListener('click', async () => { await copy(text); btn.textContent = L('已复制', 'Copied'); setTimeout(() => { btn.textContent = L('复制', 'Copy'); }, 800); });
       return el('div', { className: 'sec' }, el('b', {}, el('span', { text: label }), btn), el('pre', { text }));
     };
     function show(i) {
@@ -237,10 +259,10 @@ footer{padding:10px 14px;color:var(--sv-muted);font-size:12px}
       info.textContent = '';
       info.append(
         el('div', { className: 'sec' }, el('b', { text: `#${it.no} / ${items.length}` }),
-          el('pre', { text: `${fmtTime(it.time)}\n${it.modelLabel || it.model}\n${it.width}×${it.height}  步数 ${it.steps}  缩放 ${it.scale}\n${it.sampler} ${it.noise}\nseed ${it.seed}\n${it.iid}${it.url ? '' : '\n（无原图：显示缩略图）'}` })),
-        section('提示词', it.prompt),
-        ...it.chars.map((c, k) => section(`角色${k + 1}`, c)),
-        section('负面提示词', it.negative),
+          el('pre', { text: `${fmtTime(it.time)}\n${it.modelLabel || it.model}\n${it.width}×${it.height}  ${L('步数', 'Steps')} ${it.steps}  ${L('缩放', 'Scale')} ${it.scale}\n${it.sampler} ${it.noise}\nseed ${it.seed}\n${it.iid}${it.url ? '' : `\n${L('（无原图：显示缩略图）', '(thumbnail only — full image unavailable)')}`}` })),
+        section(L('提示词', 'Prompt'), it.prompt),
+        ...it.chars.map((c, k) => section(L(`角色${k + 1}`, `Character ${k + 1}`), c)),
+        section(L('负面提示词', 'Negative prompt'), it.negative),
       );
       lb.classList.remove('closing');
       lb.classList.add('on');
@@ -252,24 +274,43 @@ footer{padding:10px 14px;color:var(--sv-muted);font-size:12px}
     lb.addEventListener('click', (e) => { if (e.target === lb || e.target === lbWrap) closeLightbox(); });
     d.addEventListener('keydown', (e) => {
       if (!lb.classList.contains('on')) return;
-      if (e.key === 'Escape') closeLightbox();
+      if (e.key === 'Escape') { closeLightbox(); e.preventDefault(); }
       else if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1);
     });
 
-    search.addEventListener('input', () => {
-      const q = search.value.toLowerCase(); let n = 0;
+    const applyFilter = () => {
+      const q = (search.value || '').toLowerCase(); let n = 0;
       for (const c of cards) { c.hidden = !!q && !c.dataset.q.includes(q); if (!c.hidden) n++; }
-      count.textContent = `${n} 张`;
-    });
-    sizeIn.addEventListener('input', () => grid.style.setProperty('--sz', sizeIn.value + 'px'));
-    sort.addEventListener('change', () => {
+      count.textContent = `${n} ${L('张', 'images')}`;
+    };
+    const applySize = () => grid.style.setProperty('--sz', sizeIn.value + 'px');
+    const applySort = () => {
       const list = sort.value === 'desc' ? [...cards].reverse() : cards;
       grid.append(...list);
-    });
+    };
+    if (embedded) {
+      search.oninput = applyFilter;
+      sizeIn.oninput = applySize;
+      sort.onchange = applySort;
+      applySize();
+      if (sort.value === 'desc') applySort();
+      applyFilter();
+    } else {
+      search.addEventListener('input', applyFilter);
+      sizeIn.addEventListener('input', applySize);
+      sort.addEventListener('change', applySort);
+    }
 
     const timer = setInterval(() => {
       if (w.closed) { clearInterval(timer); urls.forEach((u) => URL.revokeObjectURL(u)); }
     }, 3000);
+    try {
+      w.__naiViewerDispose = () => {
+        clearInterval(timer);
+        urls.forEach((u) => URL.revokeObjectURL(u));
+        urls.length = 0;
+      };
+    } catch (_) { }
     return items.length;
   }
 
